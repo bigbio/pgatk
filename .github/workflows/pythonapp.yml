@@ -49,12 +49,16 @@ jobs:
         cd pgatk
         python -m unittest discover -s tests -p "*_tests.py" -v
 
+    # Pull requests from forks get a read-only GITHUB_TOKEN, so the release
+    # bookkeeping below can only run on pushes to dev.
     - name: Update changelog
+      if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
       uses: heinrichreimer/github-changelog-generator-action@v2.2
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Update repo with new version info
+      if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
       uses: EndBug/add-and-commit@v7
       with:
         add: CHANGELOG.md
