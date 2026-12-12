@@ -163,7 +163,7 @@ pub fn translate(seq: &[u8], table_id: u8, to_stop: bool) -> Result<String> {
     let upper: Vec<u8> = seq.iter().map(u8::to_ascii_uppercase).collect();
     let n = upper.len() - upper.len() % 3;
     let mut out = String::with_capacity(n / 3);
-    for chunk in upper[..n].chunks_exact(3) {
+    for chunk in upper[..n].as_chunks::<3>().0 {
         match resolve_codon(chunk, table)? {
             Resolved::Amino(aa) => out.push(aa as char),
             Resolved::Stop => {
