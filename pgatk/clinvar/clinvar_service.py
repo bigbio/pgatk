@@ -396,7 +396,7 @@ class ClinVarService:
 
         coding_features = []
         for f in db.children(feature, featuretype=feature_types, order_by="end"):
-            coding_features.append([f.start, f.end, f.featuretype])
+            coding_features.append([f.start, f.end, f.featuretype, f.frame])
         return feature.chrom, feature.strand, coding_features
 
     @staticmethod

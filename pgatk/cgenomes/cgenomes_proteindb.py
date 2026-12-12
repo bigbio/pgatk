@@ -941,7 +941,7 @@ class CancerGenomesService(ParameterConfiguration):
             )
             return None, None, None
         coding_features = [
-            [f.start, f.end, f.featuretype]
+            [f.start, f.end, f.featuretype, f.frame]
             for f in db.children(feature, featuretype=feature_types, order_by="end")
         ]
         return feature.chrom, feature.strand, coding_features

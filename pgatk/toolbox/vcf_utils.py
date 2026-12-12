@@ -45,6 +45,16 @@ def check_overlap(var_start: int, var_end: int, features_info: Optional[list] = 
     return False
 
 
+def _feature_phase(feature: list) -> int:
+    """Return the GTF/GFF phase of a feature, treating '.' as 0."""
+    if len(feature) <= 3:
+        return 0
+    try:
+        return int(feature[3])
+    except (TypeError, ValueError):
+        return 0
+
+
 def get_altseq(
     ref_seq: str,
     ref_allele: str,
@@ -56,39 +66,18 @@ def get_altseq(
 ) -> tuple:
     """Modify a reference sequence based on a variant allele.
 
-    The given sequence in the FASTA file represents all exons of the transcript
-    combined.  For protein-coding genes the CDS is specified, so the sequence
-    position has to be calculated based on CDS positions.  For non-protein-coding
-    genes the whole sequence is used.
-
-    Parameters
-    ----------
-    ref_seq : str or Bio.Seq.Seq
-        Reference transcript sequence.
-    ref_allele : str or Bio.Seq.Seq
-        Reference allele.
-    var_allele : str or Bio.Seq.Seq
-        Variant (alternate) allele.
-    var_pos : int
-        Genomic position of the variant.
-    strand : str
-        ``'+'`` or ``'-'``.
-    features_info : list
-        List of ``[start, end, type]`` triples.
-    cds_info : list, optional
-        Two-element list ``[cds_start, cds_end]`` (1-based).
-
-    Returns
-    -------
-    tuple
-        ``(coding_ref_seq, coding_alt_seq)``
+    The transcript FASTA is in transcript (5'->3') orientation.  The variant
+    index is computed from the CDS start, not from the first feature, and the
+    first CDS feature's phase (gffread ``CDS=3-...``) is subtracted.  The
+    minus-strand path keeps the historical reverse/complement ordering used by
+    the rest of pgatk.
     """
     if cds_info is None:
         cds_info = []
     alt_seq = ""
     if len(cds_info) == 2:
-        start_coding_index = cds_info[0] - 1  # it should be index not pos
-        stop_coding_index = cds_info[1]  # get end position of the last cds
+        start_coding_index = cds_info[0] - 1
+        stop_coding_index = cds_info[1]
     else:
         start_coding_index = 0
         total_len = 0
@@ -103,24 +92,36 @@ def get_altseq(
 
     if strand == '-' and len(cds_info) == 2:
         n = len(ref_seq)
-        ref_seq = ref_seq[n - stop_coding_index:n - start_coding_index]
+        cds_slice_start = n - stop_coding_index
+        ref_seq = ref_seq[cds_slice_start:n - start_coding_index]
     else:
+        cds_slice_start = start_coding_index
         ref_seq = ref_seq[start_coding_index:stop_coding_index]
+
+    # On the plus strand, gffread trims the first CDS feature's phase before
+    # the coding sequence (e.g. CDS=3-1772 for a feature starting at
+    # transcript position 1).  The historical minus-strand mapping is kept as
+    # is because its reversed CDS coordinates already align with the feature
+    # order returned by gffutils.
+    phase = _feature_phase(features_info[0]) if strand != '-' and features_info else 0
 
     nc_index = 0
     for feature in features_info:
-        if var_pos in range(feature[0], feature[1] + 1):
-            var_index_in_cds = nc_index + (var_pos - feature[0])
+        feature_start, feature_end = feature[0], feature[1]
+        if var_pos in range(feature_start, feature_end + 1):
+            if strand == '-':
+                var_index_in_cds = nc_index + (var_pos - feature_start)
+            else:
+                var_index_in_cds = nc_index + (var_pos - feature_start) - phase
             # Clip the ref allele length to the portion that falls within
             # this feature.  When a multi-base variant extends from an exon
             # into an intron, the intronic bases are absent from the
             # transcript and must not be counted.
             var_end_genomic = var_pos + len(ref_allele) - 1
-            exonic_ref_len = min(var_end_genomic, feature[1]) - var_pos + 1
+            exonic_ref_len = min(var_end_genomic, feature_end) - var_pos + 1
             c = max(exonic_ref_len, 0)
             # Clip the ALT allele by the same number of trailing bases that
-            # were removed from REF.  VCF variants are left-aligned, so the
-            # trailing bases correspond to the intronic portion.
+            # were removed from REF.
             intronic_ref_len = len(ref_allele) - c
             if intronic_ref_len > 0:
                 exonic_alt_len = max(len(var_allele) - intronic_ref_len, 0)
@@ -128,28 +129,23 @@ def get_altseq(
                 logger.debug(
                     "Variant at %d extends %d bases past exon boundary "
                     "(feature %d-%d); clipped REF to %d and ALT to %d bases",
-                    var_pos, intronic_ref_len, feature[0], feature[1],
+                    var_pos, intronic_ref_len, feature_start, feature_end,
                     c, exonic_alt_len,
                 )
-            alt_seq = ref_seq[0:var_index_in_cds] + var_allele + ref_seq[var_index_in_cds + c::]
+            alt_seq = (
+                ref_seq[0:var_index_in_cds]
+                + var_allele
+                + ref_seq[var_index_in_cds + c::]
+            )
             if strand == '-':
                 return ref_seq[::-1], alt_seq[::-1]
-            else:
-                return ref_seq, alt_seq
-        else:
-            # Log when variant starts outside this feature (intron-start)
-            var_end_genomic = var_pos + len(ref_allele) - 1
-            if var_end_genomic >= feature[0] and var_pos < feature[0]:
-                logger.debug(
-                    "Variant at %d-%d starts before feature %d-%d "
-                    "(intron-start); skipping this feature",
-                    var_pos, var_end_genomic, feature[0], feature[1],
-                )
+            return ref_seq, alt_seq
 
-        nc_index += (feature[1] - feature[0] + 1)
+        nc_index += feature_end - feature_start + 1
 
+    if strand == '-':
+        return ref_seq[::-1], alt_seq
     return ref_seq, alt_seq
-
 
 def get_orfs_vcf(
     ref_seq: str,

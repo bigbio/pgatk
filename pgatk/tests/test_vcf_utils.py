@@ -147,6 +147,24 @@ class TestGetAltseq:
         # ref_seq[0:3] + "TT" + ref_seq[3+2:] = "ATG" + "TT" + "" = "ATGTT"
         assert str(coding_alt) == "ATGTT"
 
+    def test_cds_start_offset_is_subtracted(self):
+        """Variants in a CDS with a 5' offset must not be shifted downstream.
+
+        Regression for the issue where gffread emits ``CDS=3-N`` (5' UTR) and
+        the variant was applied two bases too far into the CDS:
+        TGG -> TGC (C) instead of TGG -> CGG (R).
+        """
+        ref_seq = Seq("AATGGAA")
+        features_info = [[10, 16, "CDS", 2]]
+        cds_info = [3, 7]  # CDS starts at transcript position 3
+
+        coding_ref, coding_alt = get_altseq(
+            ref_seq, Seq("T"), Seq("C"), 12, "+", features_info, cds_info
+        )
+
+        assert str(coding_ref) == "TGGAA"
+        assert str(coding_alt) == "CGGAA"
+
     def test_ref_within_exon_no_clipping(self):
         """When REF is entirely within the exon, no clipping occurs."""
         ref_seq = Seq("ATGCATGCAT")
