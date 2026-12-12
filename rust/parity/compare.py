@@ -20,7 +20,7 @@ WORK_ROOT = PARITY_DIR / "work-rs"
 
 sys.path.insert(0, str(PARITY_DIR))
 from cases import CASES, Case  # noqa: E402
-from gen_golden import collect_files, env_for_run, prepare_work  # noqa: E402
+from common import collect_files, env_for_run, prepare_work  # noqa: E402
 
 
 def first_diff(expected: bytes, actual: bytes) -> str:
@@ -52,7 +52,7 @@ def compare_case(case: Case, binary: Path, keep_work: bool) -> list[str]:
     problems: list[str] = []
     golden = GOLDEN_DIR / case.name
     if not (golden / "manifest.json").is_file():
-        return [f"missing golden for {case.name}; run gen_golden.py first"]
+        return [f"missing golden for {case.name}; see rust/parity/ORACLE.md"]
     manifest = json.loads((golden / "manifest.json").read_text())
     expected_files = manifest["files"]
 

@@ -4,9 +4,6 @@ import sys
 
 import click
 
-from pgatk.clinvar.data_downloader import NcbiDataDownloader
-from pgatk.config.registry import load_config
-
 
 @click.command("ncbi-downloader", short_help="Download NCBI RefSeq and ClinVar reference files")
 @click.option("-c", "--config_file", help="Configuration YAML file (optional)")
@@ -46,7 +43,6 @@ def ncbi_downloader(ctx, config_file, output_dir, force, grch37, generate_transc
 
     Supports both GRCh38 (default) and GRCh37 (--grch37). Existing files are
     skipped unless --force is used.
-
     \b
     For clinvar-to-proteindb:
       --generate-transcripts   produces transcripts.fa with CDS= headers
@@ -55,6 +51,9 @@ def ncbi_downloader(ctx, config_file, output_dir, force, grch37, generate_transc
     For cbioportal-to-proteindb (RefSeq transcript IDs from the cBioPortal API):
       --generate-cds           produces refseq_cds.fa with spliced CDS sequences
     """
+    from pgatk.clinvar.data_downloader import NcbiDataDownloader
+    from pgatk.config.registry import load_config
+
     logging.basicConfig(
         level=logging.INFO,
         stream=sys.stderr,

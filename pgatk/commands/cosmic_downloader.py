@@ -2,10 +2,6 @@ import logging
 
 import click
 
-from pgatk.cgenomes.cosmic_downloader import CosmicDownloadService
-
-from pgatk.config.registry import load_config
-
 log = logging.getLogger(__name__)
 
 
@@ -29,6 +25,9 @@ log = logging.getLogger(__name__)
                    'endpoint URL — fetching it returns JSON containing the actual signed S3 URL.')
 @click.pass_context
 def cosmic_downloader(ctx, config_file, output_directory, username, password, products, url_file):
+
+    from pgatk.cgenomes.cosmic_downloader import CosmicDownloadService
+    from pgatk.config.registry import load_config
 
     config_data = load_config("cosmic", config_file)
 

@@ -154,8 +154,7 @@ def _fetch_clinical_data(base_url: str, study_id: str, output_dir: str, log) -> 
 
     Calls ``GET /studies/{studyId}/clinical-data?clinicalDataType=SAMPLE`` with
     pagination, then pivots the attribute-per-row API response into a standard
-    SAMPLE_ID × attribute-column TSV that ``CancerGenomesService.get_value_per_sample``
-    can read.
+    SAMPLE_ID × attribute-column TSV for downstream cBioPortal translation.
     """
     records: list[dict] = []
     page = 0

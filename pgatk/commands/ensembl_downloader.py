@@ -7,9 +7,6 @@ import sys
 
 import click
 
-from pgatk.ensembl.data_downloader import EnsemblDataDownloadService
-from pgatk.config.registry import load_config
-
 log = logging.getLogger(__name__)
 
 @click.command('ensembl-downloader', short_help='Command to download the ensembl information')
@@ -44,6 +41,9 @@ def ensembl_downloader(ctx, config_file, output_directory, taxonomy, folder_pref
                        skip_cds, skip_cdna, skip_ncrna, skip_dna, skip_vcf,
                        ensembl_name, grch37, url_file, generate_transcripts):
     """ This tool enables to download from enseml ftp the FASTA and GTF files"""
+
+    from pgatk.config.registry import load_config
+    from pgatk.ensembl.data_downloader import EnsemblDataDownloadService
 
     config_data = load_config("ensembl_downloader", config_file)
 

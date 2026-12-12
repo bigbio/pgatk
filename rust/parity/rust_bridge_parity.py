@@ -24,7 +24,7 @@ WORK_ROOT = PARITY_DIR / "work-bridge"
 
 sys.path.insert(0, str(PARITY_DIR))
 from cases import CASES, Case  # noqa: E402
-from gen_golden import collect_files, env_for_run, prepare_work  # noqa: E402
+from common import collect_files, env_for_run, prepare_work  # noqa: E402
 
 ALLOWED = {
     "vcf-to-proteindb",
@@ -51,7 +51,6 @@ def run_case(case: Case, keep_work: bool) -> list[str]:
 
     work = prepare_work(case, WORK_ROOT)
     env = env_for_run()
-    env.pop("PGATK_USE_PYTHON", None)
     proc = subprocess.run(
         [sys.executable, "-m", "pgatk.cli", *case.argv],
         cwd=work,

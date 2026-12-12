@@ -13,7 +13,6 @@ COMMAND_CONFIGS = {
     "ensembl_config": "ensembl_config.yaml",
     "cosmic": "cosmic_config.yaml",
     "cbioportal": "cbioportal_config.yaml",
-    "protein_decoy": "protein_decoy.yaml",
     "clinvar": "clinvar_config.yaml",
 }
 

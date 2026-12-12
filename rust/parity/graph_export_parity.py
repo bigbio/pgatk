@@ -18,7 +18,7 @@ WORK_ROOT = PARITY_DIR / "work-graph"
 
 sys.path.insert(0, str(PARITY_DIR))
 from cases import CASES, Case  # noqa: E402
-from gen_golden import collect_files, env_for_run, prepare_work  # noqa: E402
+from common import collect_files, env_for_run, prepare_work  # noqa: E402
 
 OUTPUTS = {
     "vcf_to_proteindb": "vcf_to_proteindb.fa",

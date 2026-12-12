@@ -3,8 +3,6 @@ import subprocess  # nosec B404 - imported only to catch CalledProcessError from
 
 import click
 
-from pgatk.gnomad.data_downloader import GencodeDownloader
-
 
 @click.command("gencode-downloader", short_help="Download GENCODE GTF and genome FASTA")
 @click.option("-o", "--output-dir", required=True, help="Output directory for downloaded files")
@@ -51,6 +49,8 @@ def gencode_downloader(ctx, output_dir, release, force, generate_transcripts):
     Example — download + generate transcripts:
       pgatk gencode-downloader -o gencode_data --release 44 --generate-transcripts
     """
+    from pgatk.gnomad.data_downloader import GencodeDownloader
+
     downloader = GencodeDownloader(output_dir=output_dir, release=release)
     click.echo(f"Downloading GENCODE release {release} to {output_dir} ...")
     downloaded = downloader.download_all(force=force)

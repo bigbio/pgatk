@@ -2,9 +2,6 @@ import logging
 
 import click
 
-from pgatk.cgenomes.cbioportal_downloader import CbioPortalDownloadService
-from pgatk.config.registry import load_config
-
 log = logging.getLogger(__name__)
 
 
@@ -20,6 +17,9 @@ log = logging.getLogger(__name__)
 @click.option('--url_file', help='Add the url to a downloaded file')
 @click.pass_context
 def cbioportal_downloader(ctx, config_file, output_directory, list_studies, download_study, multithreading, url_file):
+
+    from pgatk.cgenomes.cbioportal_downloader import CbioPortalDownloadService
+    from pgatk.config.registry import load_config
 
     config_data = load_config("cbioportal", config_file)
 

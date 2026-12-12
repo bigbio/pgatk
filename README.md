@@ -6,7 +6,7 @@
 [![PyPI version](https://badge.fury.io/py/pgatk.svg)](https://badge.fury.io/py/pgatk)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/pgatk)
 
-**pgatk** is a Python toolkit for building proteogenomics protein sequence databases. It downloads, translates, and combines variant and non-canonical sequences from multiple genomic sources into search-ready FASTA databases compatible with all major proteomics search engines.
+**pgatk** is a proteogenomics toolkit that combines a Python downloader layer with a Rust core for data generation and translation. It downloads, translates, and combines variant and non-canonical sequences from multiple genomic sources into search-ready FASTA databases compatible with all major proteomics search engines.
 
 ## Key Features
 
@@ -24,6 +24,23 @@
 
 ```bash
 pip install pgatk
+```
+
+The pip package provides the network downloaders and `spectrumai`. Data
+generation and translation commands are implemented in Rust and require either
+the standalone binary:
+
+```bash
+cd rust
+cargo build --release
+./target/release/pgatk --help
+```
+
+or the `pgatk_python` extension used by the Python CLI:
+
+```bash
+cd rust/crates/pgatk-python
+maturin develop --release
 ```
 
 ### Bioconda
@@ -140,16 +157,19 @@ Detailed end-to-end workflows are available in [docs/use-cases.md](docs/use-case
 
 ```
 pgatk/
-├── commands/           # CLI command definitions (Click)
-├── ensembl/            # ENSEMBL data download and VCF translation
-├── cgenomes/           # COSMIC and cBioPortal handling
-├── clinvar/            # ClinVar variant translation
-├── proteogenomics/     # Spectral validation tools
-├── proteomics/         # Protein database utilities (decoy generation)
-├── db/                 # Peptide digestion and genome mapping
+├── commands/           # Python downloader and spectrumai commands
+├── ensembl/            # ENSEMBL downloader
+├── cgenomes/           # COSMIC and cBioPortal downloaders
+├── clinvar/            # NCBI/ClinVar downloader
+├── gnomad/             # GENCODE and gnomAD downloaders
+├── proteogenomics/     # spectrumai spectral validation
 ├── config/             # YAML configuration files
-└── toolbox/            # Shared utilities
-```
+└── toolbox/            # shared utilities
+rust/
+├── crates/pgatk/       # Rust CLI and generation/translation commands
+├── crates/pgatk-core/  # FASTA, translation, GFF, VCF, variants, cleavage
+├── crates/pgatk-graph/ # protein variation graph and FASTA export
+└── crates/pgatk-python/ # PyO3 bindings used by the Python CLI```
 
 ## Full Documentation
 
@@ -170,7 +190,13 @@ If you use pgatk in your research, please cite:
 git clone https://github.com/bigbio/pgatk.git
 cd pgatk
 pip install -e ".[dev]"
-pytest
+
+# Python downloader/spectrumai tests
+pytest pgatk/tests
+
+# Rust core tests and frozen-golden parity
+cargo test --manifest-path rust/Cargo.toml
+cd rust/parity && ./setup_env.sh && ./build_bindings.sh && ./run_parity.sh
 ```
 
 ## License

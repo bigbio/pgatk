@@ -1,7 +1,5 @@
 import click
 
-from pgatk.gnomad.data_downloader import GnomadVcfDownloader, ALL_CHROMOSOMES
-
 
 @click.command("gnomad-vcf-downloader", short_help="Download gnomAD per-chromosome VCF files in parallel")
 @click.option("-o", "--output-dir", required=True, help="Output directory for downloaded files")
@@ -50,6 +48,8 @@ def gnomad_vcf_downloader(ctx, output_dir, version, dataset, chromosomes, worker
     Example — single chromosome:
       pgatk gnomad-vcf-downloader -o gnomad_data --chromosomes chr22
     """
+    from pgatk.gnomad.data_downloader import ALL_CHROMOSOMES, GnomadVcfDownloader
+
     chrom_list = (
         [c.strip() for c in chromosomes.split(",") if c.strip()]
         if chromosomes

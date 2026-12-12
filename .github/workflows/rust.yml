@@ -3,9 +3,19 @@ name: Rust
 on:
   push:
     branches: [dev]
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths:
+      - "rust/**"
+      - "pgatk/**"
+      - "pyproject.toml"
+      - "requirements.txt"
+      - ".github/workflows/rust.yml"
   pull_request:
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths:
+      - "rust/**"
+      - "pgatk/**"
+      - "pyproject.toml"
+      - "requirements.txt"
+      - ".github/workflows/rust.yml"
   workflow_dispatch:
 
 jobs:
@@ -49,9 +59,9 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Build reference environment
         run: rust/parity/setup_env.sh
-      - name: Generate golden outputs
-        run: rust/parity/.venv/bin/python rust/parity/gen_golden.py
       - name: Build PyO3 bindings
         run: rust/parity/build_bindings.sh
-      - name: Compare Rust to Python
+      - name: Compare Rust to frozen goldens
         run: rust/parity/run_parity.sh
+      - name: Verify goldens unchanged
+        run: git diff --exit-code -- rust/parity/golden

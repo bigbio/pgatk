@@ -1,6 +1,6 @@
-# Pinned Python reference environment for byte-for-byte parity testing.
-# The Python implementation is the oracle; these versions are the ones the
-# golden outputs are generated with.
+# Pinned Python versions for the historical oracle that produced the committed
+# golden files. The current CI no longer installs these; see ORACLE.md for how
+# to run this environment from the pre-cleanup revision.
 biopython==1.85
 click==8.1.7
 gffutils==0.13

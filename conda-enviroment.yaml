@@ -6,18 +6,11 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - biopython
   - Click
-  - gffutils
-  - numpy
+  - pandas
   - PyYAML
-  - requests
-  - simplejson
-  - ratelimit
-  - bioconda::pyteomics
-  - pybedtools
-  - matplotlib
   - bioconda::pyopenms
-  - pytest
+  - ratelimit
+  - requests
   - tqdm
-  - pyahocorasick
+  - pytest

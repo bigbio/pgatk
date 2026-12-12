@@ -2,9 +2,6 @@ import logging
 
 import click
 
-from pgatk.config.registry import load_config
-from pgatk.proteogenomics.spectrumai import SpectrumAIService
-
 log = logging.getLogger(__name__)
 
 
@@ -25,6 +22,9 @@ log = logging.getLogger(__name__)
 @click.pass_context
 def spectrumai(ctx, config_file, mzml_path, mzml_files, infile_name, outfile_name, ions_tolerance,
                number_of_processes, relative, mztab):
+    from pgatk.config.registry import load_config
+    from pgatk.proteogenomics.spectrumai import SpectrumAIService
+
     config_data = load_config("ensembl_config", config_file)
 
     if not (mzml_path or mzml_files):

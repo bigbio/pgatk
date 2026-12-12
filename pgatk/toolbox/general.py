@@ -15,7 +15,6 @@ from urllib import request
 from urllib.error import URLError
 from urllib.parse import urlparse
 import yaml
-import gzip
 
 from requests import HTTPError
 
@@ -187,13 +186,6 @@ def check_create_folders(folders: List[str]) -> None:
 
 def clear_cache() -> None:
     request.urlcleanup()
-
-
-def open_vcf(path: str):
-    """Return a text-mode file handle for *path*, decompressing on-the-fly for .gz/.bgz."""
-    if path.endswith('.gz') or path.endswith('.bgz'):
-        return gzip.open(path, 'rt', encoding='utf-8')
-    return open(path, 'r', encoding='utf-8')
 
 
 def download_file(file_url: str, file_name: str, log: logging, url_file: Optional[Any] = None,

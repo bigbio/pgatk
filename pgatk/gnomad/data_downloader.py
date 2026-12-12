@@ -10,7 +10,6 @@ from __future__ import annotations
 import gzip
 import logging
 import os
-import re
 import shutil
 import subprocess  # nosec B404 - used only with hardcoded gffread argv lists, never shell=True
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -51,74 +50,13 @@ def _resolve_genome_fna(genome_fna: str) -> tuple[str, str | None]:
         raise
     return plain, plain
 
+
 logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# GENCODE version compatibility check
+# Download locations
 # ---------------------------------------------------------------------------
-
-def _extract_gencode_version_from_vcf(vcf_path: str) -> Optional[str]:
-    """Scan VCF header lines for ``##gencode_version=`` and return the version number."""
-    open_fn = gzip.open if vcf_path.endswith((".gz", ".bgz")) else open
-    try:
-        with open_fn(vcf_path, "rt") as fh:
-            for line in fh:
-                if not line.startswith("#"):
-                    break
-                # e.g. ##gencode_version=GENCODE 44
-                m = re.search(r"##gencode_version=.*?(\d+)", line, re.IGNORECASE)
-                if m:
-                    return m.group(1)
-    except Exception as exc:
-        logger.debug("Could not read VCF header for GENCODE version check: %s", exc)
-    return None
-
-
-def _extract_gencode_version_from_gtf(gtf_path: str) -> Optional[str]:
-    """Scan GTF comment lines for the GENCODE release version number."""
-    open_fn = gzip.open if gtf_path.endswith(".gz") else open
-    try:
-        with open_fn(gtf_path, "rt") as fh:
-            for line in fh:
-                if not line.startswith("#"):
-                    break
-                # e.g. ##description: ... version 44 (Ensembl 110)
-                m = re.search(r"version\s+(\d+)", line, re.IGNORECASE)
-                if m:
-                    return m.group(1)
-    except Exception as exc:
-        logger.debug("Could not read GTF header for GENCODE version check: %s", exc)
-    return None
-
-
-def check_gencode_version_compatibility(vcf_path: str, gtf_path: str) -> None:
-    """Warn if the GENCODE version recorded in the VCF header differs from the GTF.
-
-    gnomAD VCF headers carry ``##gencode_version=GENCODE N`` reflecting the
-    GENCODE release used for VEP annotation.  GENCODE GTF headers carry
-    ``##description: ... version N ...``.  A mismatch means transcript
-    coordinates in the GTF may not correspond to the VEP consequence calls in
-    the VCF, which can produce incorrect translations.
-
-    No warning is emitted when the version cannot be determined from either
-    file (e.g. for non-gnomAD VCFs or hand-crafted test files).
-    """
-    vcf_ver = _extract_gencode_version_from_vcf(vcf_path)
-    gtf_ver = _extract_gencode_version_from_gtf(gtf_path)
-    if vcf_ver is None or gtf_ver is None:
-        return
-    if vcf_ver != gtf_ver:
-        logger.warning(
-            "GENCODE version mismatch: VCF was annotated with GENCODE v%s but "
-            "the supplied GTF is GENCODE v%s. Transcript coordinates may not "
-            "match VEP annotations, leading to incorrect translations. "
-            "Re-run 'pgatk gencode-downloader --release %s' to download the "
-            "matching GTF and genome FASTA.",
-            vcf_ver, gtf_ver, vcf_ver,
-        )
-    else:
-        logger.debug("GENCODE version check passed: VCF and GTF are both v%s", vcf_ver)
 
 _GENCODE_BASE = (
     "https://ftp.ebi.ac.uk/pub/databases/gencode/"

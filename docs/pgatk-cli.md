@@ -1,34 +1,44 @@
-# pgatk: Python Tools for ProteoGenomics
+# pgatk: ProteoGenomics Analysis Toolkit
 
-The pgatk framework and library provides a set of tools to perform proteogenomics analysis. In order to execute a task in `pgatk` the user should use a `COMMAND` to perform the specific task and specify the task arguments:
+The pgatk framework provides tools to perform proteogenomics analysis. Network
+downloaders and `spectrumai` are implemented in Python; data-generation and
+translation commands run through the Rust core. Both are exposed through the
+same `pgatk` entry point when the `pgatk_python` extension is installed.
 
 ```bash
 $ pgatk -h
 Usage: pgatk [OPTIONS] COMMAND [ARGS]...
 
-  This is the main tool that gives access to all commands and options provided by the pgatk
+  ProteoGenomics Analysis Toolkit.
+
+  Data-generation commands run through the Rust core; downloaders and
+  `spectrumai` are implemented in Python. Run `pgatk COMMAND -h` for
+  command-specific options.
 
 Options:
    --version   Show the version and exit.
    -h, --help  Show this message and exit.
 
 Commands:
-  cbioportal-downloader    Command to download the the cbioportal studies
-  cbioportal-to-proteindb  Command to translate cbioportal mutation data into proteindb
-  clinvar-to-proteindb     Generate protein database from ClinVar VCF + RefSeq GFF3
+  blast_get_position       Blast peptides against a reference protein database...
+  cbioportal-downloader    Command to download the cbioportal studies
+  cbioportal-to-proteindb  Translate cBioPortal mutation data into a protein database.
+  clinvar-to-proteindb     Generate a protein database from ClinVar VCF and RefSeq GFF3.
   cosmic-downloader        Command to download the cosmic mutation database
-  cosmic-to-proteindb      Command to translate Cosmic mutation data into proteindb
-  digest-mutant-protein    Digest mutant proteins and filter against canonical proteome
-  dnaseq-to-proteindb      Generate peptides based on DNA sequences
-  ensembl-check            Command to check ensembl database for stop codons, gaps
+  cosmic-to-proteindb      Translate COSMIC mutation data into a protein database.
+  digest-mutant-protein    Digest mutant proteins and filter against the canonical proteome.
+  dnaseq-to-proteindb      Generate peptides from DNA sequences.
+  ensembl-check            Check an ENSEMBL protein database for stop codons and gaps.
   ensembl-downloader       Command to download the ensembl information
+  export-fasta             Export a FASTA database from a protein variation graph.
+  generate-decoy           Create decoy protein sequences.
   gencode-downloader       Download GENCODE GTF and genome FASTA
-  generate-decoy           Create decoy protein sequences using multiple methods
   gnomad-vcf-downloader    Download gnomAD per-chromosome VCF files in parallel
-  map-peptide2genome       Map peptides to genomic coordinates (GFF3 output)
+  map-peptide2genome       Map peptides to genomic coordinates (GFF3 output).
   ncbi-downloader          Download NCBI RefSeq and ClinVar reference files
-  threeframe-translation   Command to perform 3'frame translation
-  vcf-to-proteindb         Generate peptides based on DNA variants VCF files
+  spectrumai               Command to inspect MS2 spectra of single-subsititution peptide identifications
+  threeframe-translation   Perform three-frame translation.
+  vcf-to-proteindb         Generate peptides from DNA variants in VCF files.
 ```
 
 ## Data Downloader Tools

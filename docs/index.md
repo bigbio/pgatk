@@ -6,12 +6,15 @@
 [![PyPI version](https://badge.fury.io/py/pgatk.svg)](https://badge.fury.io/py/pgatk)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/pgatk)
 
-**pgatk** is a Python library for proteogenomics data analysis. It provides bioinformatics tools to download, translate, and generate protein sequence databases from reference and mutation genome databases.
+**pgatk** is a proteogenomics toolkit with a Python downloader/spectrumai layer
+and a Rust core for data generation and translation. It builds search-ready
+protein sequence databases from reference and mutation genome databases.
 
 ## Quick Start
 
 ```bash
 pip install pgatk
+# generation commands also need the Rust core (standalone binary or pgatk_python)
 ```
 
 See the [Installation](installation.md) page for more options (Bioconda, Docker, source).
