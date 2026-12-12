@@ -1,0 +1,35 @@
+[package]
+name = "pgatk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "ProteoGenomics Analysis Toolkit (Rust implementation)"
+
+[[bin]]
+name = "pgatk"
+path = "src/main.rs"
+
+[dependencies]
+pgatk-core = { path = "../pgatk-core" }
+pgatk-graph = { path = "../pgatk-graph" }
+anyhow.workspace = true
+clap.workspace = true
+serde_yaml.workspace = true
+regex.workspace = true
+csv = "1"
+indexmap.workspace = true
+aho-corasick.workspace = true
+rand.workspace = true
+flate2.workspace = true
+serde_json.workspace = true
+ureq = "2"
+tar = "0.4"
+base64 = "0.22"
+md-5.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"
+tempfile.workspace = true

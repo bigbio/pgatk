@@ -1,0 +1,27 @@
+[package]
+name = "pgatk-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Core library for the Rust pgatk implementation"
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true
+serde_json.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+fancy-regex.workspace = true
+flate2.workspace = true
+rusqlite.workspace = true
+rayon.workspace = true
+aho-corasick.workspace = true
+ryu.workspace = true
+chrono.workspace = true
+rand.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

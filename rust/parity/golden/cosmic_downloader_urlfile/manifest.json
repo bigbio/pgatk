@@ -1,0 +1,20 @@
+{
+  "name": "cosmic_downloader_urlfile",
+  "argv": [
+    "cosmic-downloader",
+    "--config_file",
+    "cosmic_config.yaml",
+    "--output_directory",
+    "cosmic_out",
+    "--url_file",
+    "urls.tsv"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "ignore",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "cosmic_config.yaml": "0202ea68e093fa8971c55ee10f983f37085792da9fc172c5927525f5b1bd0480",
+    "urls.tsv": "909d2c6b4e4d6f59874216ae992a5fe73082d0a33bb4d9f5a50fdd7a8a91429b"
+  }
+}

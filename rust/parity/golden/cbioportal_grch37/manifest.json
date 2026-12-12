@@ -1,0 +1,36 @@
+{
+  "name": "cbioportal_grch37",
+  "argv": [
+    "cbioportal-to-proteindb",
+    "--config_file",
+    "cbioportal_config.yaml",
+    "--input_mutation",
+    "mutations.txt",
+    "--input_fasta",
+    "transcripts.fa",
+    "--gff",
+    "annotation.gff",
+    "--output_db",
+    "cbio37.fa",
+    "--clinical_sample_file",
+    "clinical_sample.txt",
+    "--filter_column",
+    "CANCER_TYPE",
+    "--split_by_filter_column",
+    "--accepted_values",
+    "all"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "annotation.gff": "065827d16109f420b6e64c640965523e0f4f6ca4e886f134eac03b5940bb4454",
+    "cbio37.fa": "b34b314d083c072a592a6cefd60192b0ed1585f98c576b8a140c1beba21a3f61",
+    "cbio37_BreastCancer.fa": "b34b314d083c072a592a6cefd60192b0ed1585f98c576b8a140c1beba21a3f61",
+    "cbioportal_config.yaml": "bc6ae5afce87eb8c3b8d7b2fc8d0777bd7b18405e2751321cf52722f43f0b025",
+    "clinical_sample.txt": "9fcf3dd081a005ffe8fb9431180c6a5453711621a47fd1b9ce8bb7dbb31b2997",
+    "mutations.txt": "3bfd586187a8ed2a13eed7284da2deb840a37cfca7a015cc3906a255b90e8298",
+    "transcripts.fa": "4a97eab92c5789ab01ce82ef9180b657d353151f36b3f3ce324549070b68d5ae"
+  }
+}

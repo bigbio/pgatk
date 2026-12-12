@@ -1,0 +1,37 @@
+{
+  "name": "cosmic",
+  "argv": [
+    "cosmic-to-proteindb",
+    "--config_file",
+    "cosmic_config.yaml",
+    "--input_mutation",
+    "mutations.tsv",
+    "--input_genes",
+    "genes.fa",
+    "--output_db",
+    "cosmic.fa",
+    "--clinical_sample_file",
+    "classification.tsv",
+    "--filter_column",
+    "PRIMARY_SITE",
+    "--split_by_filter_column",
+    "--accepted_values",
+    "all"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "classification.tsv": "fc28489036a91e832d83d6f3d109b067b297e810a4e299849d6df6aa52c959e3",
+    "cosmic.fa": "064427e773c724f98e35a2b074b5db025190907cdfc697098065519d1cda2b1c",
+    "cosmic_bone.fa": "b91a9848a029a2423c58318e35726469b8f3844a56fc5c0591b1040f5f165ae4",
+    "cosmic_config.yaml": "0202ea68e093fa8971c55ee10f983f37085792da9fc172c5927525f5b1bd0480",
+    "cosmic_liver.fa": "65a661a8d97030a80ec568e59c4930943887d8a674800eb4923b0ef78a55743f",
+    "cosmic_skin.fa": "4af76b87a4a68f738fbd1f44a8736904d4dba57b01f43cd59c1773e83fbe479b",
+    "cosmic_thyroid.fa": "2f78d4c4d3cb08e3e5c10b3983605fce4627e9a5765d9cfcceb0a9fc30210301",
+    "cosmic_upperaerodigestivetract.fa": "6bfbdffcdf5824bfadb4bfb017a70ea4c2abf21e21659da65c1081d7d717c148",
+    "genes.fa": "cd4027ee0a5fcc3f047dffd813d62e24f426f334be82b3418794067504cf6ee9",
+    "mutations.tsv": "118156f50b5eaa449cb4bbefcc6962260796902970f1e2af2312960569c1d6f7"
+  }
+}

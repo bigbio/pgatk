@@ -1,0 +1,20 @@
+[package]
+name = "pgatk-graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Protein variation graph schema, Parquet writer and FASTA exporter"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+indexmap.workspace = true
+arrow.workspace = true
+parquet.workspace = true
+md-5.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

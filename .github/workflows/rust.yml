@@ -1,0 +1,57 @@
+name: Rust
+
+on:
+  push:
+    branches: [dev]
+    paths: ["rust/**", ".github/workflows/rust.yml"]
+  pull_request:
+    paths: ["rust/**", ".github/workflows/rust.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --manifest-path rust/Cargo.toml -- --check
+      - name: Clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --manifest-path rust/Cargo.toml
+
+  python-bindings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build and install the PyO3 module
+        run: |
+          python -m pip install --upgrade pip maturin pytest
+          cd rust/crates/pgatk-python
+          maturin build --release --out dist
+          python -m pip install dist/*.whl
+          python -m pytest tests
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+      - name: Build reference environment
+        run: rust/parity/setup_env.sh
+      - name: Generate golden outputs
+        run: rust/parity/.venv/bin/python rust/parity/gen_golden.py
+      - name: Build PyO3 bindings
+        run: rust/parity/build_bindings.sh
+      - name: Compare Rust to Python
+        run: rust/parity/run_parity.sh

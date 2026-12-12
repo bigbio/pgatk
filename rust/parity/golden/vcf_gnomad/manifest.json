@@ -1,0 +1,35 @@
+{
+  "name": "vcf_gnomad",
+  "argv": [
+    "vcf-to-proteindb",
+    "--config_file",
+    "ensembl_config.yaml",
+    "--vcf",
+    "test_gnomad.vcf",
+    "--input_fasta",
+    "test_gencode.fa",
+    "--gene_annotations_gtf",
+    "test_gencode.gtf",
+    "--output_proteindb",
+    "vcf_gnomad.fa",
+    "--af_field",
+    "controls_AF",
+    "--af_threshold",
+    "0.001",
+    "--protein_prefix",
+    "gnomvar",
+    "--annotation_field_name",
+    "vep"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "ensembl_config.yaml": "809e390e202a1d8f2bcb5d8ae5e625734b69aa3132dc3fda4c2611414af93dcd",
+    "test_gencode.fa": "82eb718902430528da7a461ef05f002c6579c022148ed00d8a3d0f6c77a0dbaa",
+    "test_gencode.gtf": "e1041c45355ede92cc16118e344de0729f1fbb90a3db5e8e0f4f4acd398c38b7",
+    "test_gnomad.vcf": "bc5e1b74ac27718c40ee5c111ddf80d30ba56f6ced274e40b66f4a5f24cb0298",
+    "vcf_gnomad.fa": "9784a2a64b37a4dc5ce7ae6ae062e9292adee4f144bee5d690c09e91b07adc06"
+  }
+}

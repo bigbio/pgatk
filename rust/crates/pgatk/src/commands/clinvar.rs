@@ -1,0 +1,649 @@
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::Path;
+
+use anyhow::Result;
+use pgatk_core::config::{self, as_bool, as_i64, as_string, comma_list, Params};
+use pgatk_core::fasta::{read_fasta, FastaRecord};
+use pgatk_core::gff::{FeatureRegion, GffDb};
+use pgatk_core::logging;
+use pgatk_core::variant::{check_overlap, get_altseq, get_orfs_vcf, write_output};
+use pgatk_core::vcf::{read_clinvar_vcf, VcfRecord};
+use pgatk_graph::{GraphBuilder, GraphMetadata, OriginDraft, ProteinRow, SCHEMA_VERSION};
+use serde_yaml::Value;
+
+use crate::cli::ClinvarToProteindbArgs;
+
+#[derive(Default)]
+struct Stats {
+    processed: usize,
+    filtered_clnsig: usize,
+    filtered_mc: usize,
+    no_overlap: usize,
+    filtered_biotype: usize,
+    translated: usize,
+}
+
+struct ChromosomeMapper {
+    num_to_ref: HashMap<String, String>,
+    ref_to_num: HashMap<String, String>,
+    num_to_ucsc: HashMap<String, String>,
+    ucsc_to_num: HashMap<String, String>,
+}
+
+impl ChromosomeMapper {
+    fn from_assembly_report(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path)?;
+        let mut num_to_ref = HashMap::new();
+        let mut num_to_ucsc = HashMap::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let cols: Vec<&str> = line.split('\t').collect();
+            if cols.len() < 10 {
+                continue;
+            }
+            let seq_name = cols[0];
+            let refseq = cols[6];
+            let ucsc = cols[9];
+            if !refseq.is_empty() && refseq != "na" {
+                num_to_ref.insert(seq_name.to_string(), refseq.to_string());
+            }
+            if !ucsc.is_empty() && ucsc != "na" {
+                num_to_ucsc.insert(seq_name.to_string(), ucsc.to_string());
+            }
+        }
+        let ref_to_num = num_to_ref
+            .iter()
+            .map(|(k, v)| (v.clone(), k.clone()))
+            .collect();
+        let ucsc_to_num = num_to_ucsc
+            .iter()
+            .map(|(k, v)| (v.clone(), k.clone()))
+            .collect();
+        Ok(Self {
+            num_to_ref,
+            ref_to_num,
+            num_to_ucsc,
+            ucsc_to_num,
+        })
+    }
+
+    fn to_numeric(&self, name: &str) -> Option<String> {
+        if self.num_to_ref.contains_key(name) || self.num_to_ucsc.contains_key(name) {
+            return Some(name.to_string());
+        }
+        if let Some(v) = self.ref_to_num.get(name) {
+            return Some(v.clone());
+        }
+        if let Some(v) = self.ucsc_to_num.get(name) {
+            return Some(v.clone());
+        }
+        None
+    }
+
+    fn map_chrom(&self, name: &str, target: &str) -> String {
+        let Some(numeric) = self.to_numeric(name) else {
+            logging::warning(&format!(
+                "Unknown chromosome name: {name} — returning as-is"
+            ));
+            return name.to_string();
+        };
+        match target {
+            "numeric" => numeric,
+            "refseq" => self
+                .num_to_ref
+                .get(&numeric)
+                .cloned()
+                .unwrap_or_else(|| name.to_string()),
+            "ucsc" => self
+                .num_to_ucsc
+                .get(&numeric)
+                .cloned()
+                .unwrap_or_else(|| name.to_string()),
+            _ => name.to_string(),
+        }
+    }
+}
+
+fn fasta_key(header: &str) -> String {
+    let first = header
+        .split('|')
+        .next()
+        .unwrap_or("")
+        .split(' ')
+        .next()
+        .unwrap_or("");
+    first.strip_prefix("rna-").unwrap_or(first).to_string()
+}
+
+struct FastaKeyDb {
+    records: Vec<FastaRecord>,
+    keys: Vec<String>,
+    by_key: HashMap<String, usize>,
+}
+
+impl FastaKeyDb {
+    fn from_path(path: &Path) -> Result<Self> {
+        let records = read_fasta(path)?;
+        let mut keys = Vec::with_capacity(records.len());
+        let mut by_key = HashMap::with_capacity(records.len());
+        for (i, rec) in records.iter().enumerate() {
+            let key = fasta_key(&rec.description);
+            if by_key.insert(key.clone(), i).is_some() {
+                anyhow::bail!("Duplicate key '{key}'");
+            }
+            keys.push(key);
+        }
+        Ok(Self {
+            records,
+            keys,
+            by_key,
+        })
+    }
+}
+
+fn info_field(info: &str, key: &str) -> String {
+    for part in info.split(';') {
+        if let Some((k, v)) = part.split_once('=') {
+            if k == key {
+                return v.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn passes_clnsig_filter(clnsig: &str, exclude: &[String]) -> bool {
+    if clnsig.is_empty() {
+        return true;
+    }
+    if exclude.iter().any(|e| e == clnsig) {
+        return false;
+    }
+    let parts: Vec<String> = clnsig
+        .split(['/', ','])
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return true;
+    }
+    let normalized_exclude: Vec<String> = exclude
+        .iter()
+        .map(|e| e.replace('_', " ").to_lowercase())
+        .collect();
+    !parts
+        .iter()
+        .all(|p| normalized_exclude.contains(&p.replace('_', " ").to_lowercase()))
+}
+
+fn parse_mc_consequences(mc: &str) -> Vec<String> {
+    if mc.is_empty() {
+        return Vec::new();
+    }
+    mc.split(',')
+        .map(|entry| match entry.split_once('|') {
+            Some((_, rest)) => rest.to_string(),
+            None => entry.to_string(),
+        })
+        .collect()
+}
+
+fn passes_mc_filter(mc: &str, include: &[String]) -> bool {
+    if mc.is_empty() {
+        return true;
+    }
+    if include.iter().any(|c| c == "all") {
+        return true;
+    }
+    parse_mc_consequences(mc)
+        .iter()
+        .any(|c| include.iter().any(|i| i == c))
+}
+
+fn parse_geneinfo(geneinfo: &str) -> (String, String) {
+    if geneinfo.is_empty() {
+        return (String::new(), String::new());
+    }
+    let first = geneinfo.split('|').next().unwrap_or("");
+    match first.split_once(':') {
+        Some((sym, id)) => (sym.to_string(), id.to_string()),
+        None => (first.to_string(), String::new()),
+    }
+}
+
+fn extract_transcript_id(attrs: &str) -> String {
+    let mut parent_val = String::new();
+    for part in attrs.split(';') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if let Some(rest) = part.strip_prefix("transcript_id ") {
+            return rest.trim().trim_matches('"').to_string();
+        }
+        if let Some(rest) = part.strip_prefix("transcript_id=") {
+            return rest.trim().to_string();
+        }
+        if parent_val.is_empty() {
+            if let Some(rest) = part.strip_prefix("Parent=") {
+                parent_val = rest.to_string();
+            }
+        }
+    }
+    if !parent_val.is_empty() {
+        let first = parent_val.split(',').next().unwrap_or("");
+        return first
+            .strip_prefix("rna-")
+            .unwrap_or(first)
+            .trim()
+            .to_string();
+    }
+    String::new()
+}
+
+fn build_overlap_map(
+    records: &[VcfRecord],
+    gff_file: &Path,
+    mapper: &ChromosomeMapper,
+) -> Result<HashMap<String, Vec<String>>> {
+    // Collect CDS features in annotation order. bedtools reports A (VCF)
+    // intervals in order and B (GFF) hits in file order, so iterating variants
+    // then CDS features reproduces the transcript order per variant.
+    let text = std::fs::read_to_string(gff_file)?;
+    let mut cds_features: Vec<(String, i64, i64, String)> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 9 || cols[2] != "CDS" {
+            continue;
+        }
+        let transcript = extract_transcript_id(cols[8]);
+        if transcript.is_empty() {
+            continue;
+        }
+        cds_features.push((
+            cols[0].to_string(),
+            cols[3].parse().unwrap_or(0),
+            cols[4].parse().unwrap_or(0),
+            transcript,
+        ));
+    }
+
+    let mut result: HashMap<String, Vec<String>> = HashMap::new();
+    for row in records {
+        if row
+            .ref_allele
+            .chars()
+            .any(|c| !matches!(c, 'A' | 'C' | 'G' | 'T'))
+        {
+            continue;
+        }
+        let chrom_numeric = row.chrom.clone();
+        let pos = row.pos;
+        let chrom_refseq = mapper.map_chrom(&chrom_numeric, "refseq");
+        let var_end = pos + row.ref_allele.len() as i64 - 1;
+        for alt in row.alt.split(',') {
+            let alt = alt.trim();
+            if alt.is_empty() || alt.chars().any(|c| !matches!(c, 'A' | 'C' | 'G' | 'T')) {
+                continue;
+            }
+            let variant_key = format!("{chrom_numeric}:{pos}:{}:{alt}", row.ref_allele);
+            for (seqid, start, end, transcript) in &cds_features {
+                if seqid != &chrom_refseq {
+                    continue;
+                }
+                if *start <= var_end && pos <= *end {
+                    let entry = result.entry(variant_key.clone()).or_default();
+                    if !entry.iter().any(|t| t == transcript) {
+                        entry.push(transcript.clone());
+                    }
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+pub fn run(args: ClinvarToProteindbArgs) -> Result<()> {
+    let yaml = config::load_config("clinvar", args.config_file.as_deref().map(Path::new))?;
+    let mut pipeline = HashMap::new();
+    if let Some(w) = args.workers {
+        pipeline.insert("workers".to_string(), Value::from(w as i64));
+    }
+    let params = Params::new("clinvar_translation", yaml, pipeline);
+    let cfg = |key: &str, default: Value| params.get_value(key, default);
+    let translation_table = as_i64(&cfg("translation_table", Value::from(1)))
+        .unwrap_or(1)
+        .clamp(0, 255) as u8;
+    let mito_table = as_i64(&cfg("mito_translation_table", Value::from(2)))
+        .unwrap_or(2)
+        .clamp(0, 255) as u8;
+    let protein_prefix = as_string(&cfg("protein_prefix", Value::from("clinvar_")))
+        .unwrap_or_else(|| "clinvar_".to_string());
+    let report_ref_seq = as_bool(&cfg("report_ref_seq", Value::from(false))).unwrap_or(false);
+    let num_orfs = as_i64(&cfg("num_orfs", Value::from(1))).unwrap_or(1).max(0) as usize;
+    // The YAML list is parsed as a sequence; comma_list on a sequence returns
+    // [""], so read the sequence directly when present.
+    let clnsig_exclude = match cfg("clinical_significance_exclude", Value::Null) {
+        Value::Sequence(seq) => seq.iter().filter_map(as_string).collect::<Vec<_>>(),
+        other => comma_list(&other),
+    };
+    let include_consequences = match cfg("include_consequences", Value::Null) {
+        Value::Sequence(seq) => seq.iter().filter_map(as_string).collect::<Vec<_>>(),
+        other => comma_list(&other),
+    };
+    let include_biotypes = match cfg("include_biotypes", Value::from("all")) {
+        Value::Sequence(seq) => seq.iter().filter_map(as_string).collect::<Vec<_>>(),
+        other => comma_list(&other),
+    };
+
+    let mapper = ChromosomeMapper::from_assembly_report(Path::new(&args.assembly_report))?;
+    let db = GffDb::open(Path::new(&args.gff))?;
+    let transcripts = FastaKeyDb::from_path(Path::new(&args.fasta))?;
+    let transcript_id_mapping: HashMap<String, String> = transcripts
+        .keys
+        .iter()
+        .map(|k| (k.split('.').next().unwrap_or(k).to_string(), k.clone()))
+        .collect();
+
+    let (_metadata, records) = read_clinvar_vcf(Path::new(&args.vcf))?;
+    let overlap_map = build_overlap_map(&records, Path::new(&args.gff), &mapper)?;
+
+    let mut out = BufWriter::new(File::create(&args.output)?);
+    let mut stats = Stats::default();
+    let mut processed_pairs: HashSet<String> = HashSet::new();
+    type FeatureCache =
+        HashMap<(String, String), (Option<String>, Option<String>, Vec<FeatureRegion>)>;
+    let mut feature_cache: FeatureCache = HashMap::new();
+    let mut biotype_cache: HashMap<String, String> = HashMap::new();
+    let mut missing_transcripts: HashSet<String> = HashSet::new();
+    let include_all_biotypes = include_biotypes.len() == 1 && include_biotypes[0] == "all";
+    if args.graph_out.is_some() && report_ref_seq {
+        anyhow::bail!("--graph-out and --report_ref_seq are not supported together yet");
+    }
+    let mut graph = args.graph_out.as_ref().map(|_| GraphBuilder::new());
+
+    for record in &records {
+        stats.processed += 1;
+        if record
+            .ref_allele
+            .chars()
+            .any(|c| !matches!(c, 'A' | 'C' | 'G' | 'T'))
+        {
+            continue;
+        }
+        let alts: Vec<&str> = record
+            .alt
+            .split(',')
+            .map(str::trim)
+            .filter(|a| !a.is_empty() && a.chars().all(|c| matches!(c, 'A' | 'C' | 'G' | 'T')))
+            .collect();
+        if alts.is_empty() {
+            continue;
+        }
+        let info = &record.info;
+        let clnsig = info_field(info, "CLNSIG");
+        if !passes_clnsig_filter(&clnsig, &clnsig_exclude) {
+            stats.filtered_clnsig += 1;
+            continue;
+        }
+        let mc = info_field(info, "MC");
+        if !passes_mc_filter(&mc, &include_consequences) {
+            stats.filtered_mc += 1;
+            continue;
+        }
+        let (gene_symbol, _) = parse_geneinfo(&info_field(info, "GENEINFO"));
+        let sig_label = if clnsig.is_empty() {
+            "not_provided".to_string()
+        } else {
+            clnsig.clone()
+        };
+        let desc_str = if gene_symbol.is_empty() {
+            sig_label
+        } else {
+            format!("{sig_label}|{gene_symbol}")
+        };
+
+        let chrom = record.chrom.clone();
+        let pos = record.pos;
+        let trans_table = if matches!(
+            chrom
+                .trim_start_matches(['c', 'h', 'r'])
+                .to_uppercase()
+                .as_str(),
+            "M" | "MT"
+        ) {
+            mito_table
+        } else {
+            translation_table
+        };
+
+        for alt in &alts {
+            let variant_key = format!("{chrom}:{pos}:{}:{alt}", record.ref_allele);
+            let transcript_ids = match overlap_map.get(&variant_key) {
+                Some(v) => v,
+                None => {
+                    stats.no_overlap += 1;
+                    continue;
+                }
+            };
+            if transcript_ids.is_empty() {
+                stats.no_overlap += 1;
+                continue;
+            }
+            for transcript_id in transcript_ids {
+                let pair_key = format!("{variant_key}:{transcript_id}");
+                if !processed_pairs.insert(pair_key) {
+                    continue;
+                }
+                let mut tid = transcript_id.clone();
+                if !transcripts.by_key.contains_key(&tid) {
+                    tid = transcript_id_mapping
+                        .get(transcript_id.split('.').next().unwrap_or(transcript_id))
+                        .cloned()
+                        .unwrap_or_else(|| transcript_id.clone());
+                }
+                if missing_transcripts.contains(&tid) {
+                    continue;
+                }
+                let rec = match transcripts.by_key.get(&tid) {
+                    Some(&i) => &transcripts.records[i],
+                    None => {
+                        missing_transcripts.insert(tid.clone());
+                        logging::debug(&format!("Transcript {transcript_id} not found in FASTA"));
+                        continue;
+                    }
+                };
+
+                if !include_all_biotypes {
+                    let biotype = biotype_cache
+                        .entry(tid.clone())
+                        .or_insert_with(|| db.transcript_biotype(&tid));
+                    if !biotype.is_empty()
+                        && !include_biotypes
+                            .iter()
+                            .any(|b| b.as_str() == biotype.as_str())
+                    {
+                        stats.filtered_biotype += 1;
+                        continue;
+                    }
+                }
+
+                let ref_seq = rec.sequence.clone();
+                let desc = rec.description.clone();
+                let mut cds_info: Vec<i64> = Vec::new();
+                let mut feature_types = vec!["exon".to_string()];
+                let mut orf_count = 3usize;
+                if desc.contains("CDS=") {
+                    if let Some(token) = desc
+                        .split_whitespace()
+                        .map(|p| p.trim_matches(|c| c == '[' || c == ']'))
+                        .find(|p| p.starts_with("CDS="))
+                    {
+                        if let Some(range) = token.split_once('=').map(|(_, v)| v) {
+                            let parsed: Option<Vec<i64>> = range
+                                .split('-')
+                                .map(|x| x.trim().parse::<i64>().ok())
+                                .collect();
+                            if let Some(vals) = parsed {
+                                cds_info = vals;
+                                feature_types = vec!["CDS".to_string(), "stop_codon".to_string()];
+                                orf_count = num_orfs;
+                            }
+                        }
+                    }
+                }
+
+                let cache_key = (tid.clone(), feature_types.join(","));
+                let cached = feature_cache.get(&cache_key).cloned();
+                let (feat_chrom, strand, features_info) = match cached {
+                    Some(v) => v,
+                    None => {
+                        let bare = tid.split('.').next().unwrap_or(&tid);
+                        let feature = db
+                            .get(&tid)
+                            .or_else(|| db.get(bare))
+                            .or_else(|| db.get(&format!("rna-{tid}")));
+                        let value = match feature {
+                            Some(f) => {
+                                let types: Vec<&str> =
+                                    feature_types.iter().map(String::as_str).collect();
+                                (
+                                    Some(f.seqid.clone()),
+                                    Some(f.strand.clone()),
+                                    db.children(&f.id, &types),
+                                )
+                            }
+                            None => {
+                                logging::warning(&format!(
+                                    "Feature {tid} not found in annotation database."
+                                ));
+                                (None, None, Vec::new())
+                            }
+                        };
+                        feature_cache.insert(cache_key, value.clone());
+                        value
+                    }
+                };
+                let (Some(feat_chrom), Some(strand)) = (feat_chrom, strand) else {
+                    continue;
+                };
+                let _ = feat_chrom;
+
+                let var_end = pos + record.ref_allele.len() as i64 - 1;
+                if !check_overlap(pos, var_end, Some(&features_info)) {
+                    continue;
+                }
+                let (coding_ref, coding_alt) = get_altseq(
+                    &ref_seq,
+                    record.ref_allele.as_bytes(),
+                    alt.as_bytes(),
+                    pos,
+                    &strand,
+                    &features_info,
+                    &cds_info,
+                );
+                if coding_alt.is_empty() {
+                    continue;
+                }
+                let (ref_orfs, alt_orfs) =
+                    get_orfs_vcf(&coding_ref, &coding_alt, trans_table, orf_count)?;
+                let record_id = if record.id.is_empty() || record.id == "." {
+                    String::new()
+                } else {
+                    record.id.clone()
+                };
+                let seq_id = format!(
+                    "{}{}_{}.{}.{}.{}_{}",
+                    protein_prefix, record_id, chrom, pos, record.ref_allele, alt, tid
+                );
+                write_output(&mut out, &seq_id, &desc_str, &alt_orfs, &ref_orfs)?;
+                if let Some(builder) = graph.as_mut() {
+                    for (frame_idx, alt_orf) in alt_orfs.iter().enumerate() {
+                        if ref_orfs.iter().any(|r| r == alt_orf) {
+                            continue;
+                        }
+                        let protein_id = if orf_count > 1 {
+                            format!("{tid}_RF{}", frame_idx + 1)
+                        } else {
+                            tid.clone()
+                        };
+                        let base_header = if orf_count > 1 {
+                            format!("{seq_id}_{}", frame_idx + 1)
+                        } else {
+                            seq_id.clone()
+                        };
+                        let header = if desc_str.is_empty() {
+                            base_header
+                        } else {
+                            format!("{base_header} {desc_str}")
+                        };
+                        let protein = ProteinRow::new(
+                            protein_id,
+                            tid.clone(),
+                            None,
+                            Some(tid.clone()),
+                            ref_orfs[frame_idx].clone(),
+                        );
+                        builder.add_variant(
+                            protein,
+                            alt_orf,
+                            Some(clnsig.clone()),
+                            OriginDraft {
+                                fasta_header: header,
+                                chrom: Some(chrom.clone()),
+                                pos: Some(pos as u64),
+                                ref_allele: Some(record.ref_allele.clone()),
+                                alt_allele: Some(alt.to_string()),
+                                transcript: Some(tid.clone()),
+                                source_database: Some("ClinVar".to_string()),
+                                record_id: Some(record.id.clone()),
+                                clinical_significance: Some(clnsig.clone()),
+                                evidence: Some(mc.clone()),
+                                ..Default::default()
+                            },
+                        )?;
+                    }
+                }
+                stats.translated += 1;
+                if report_ref_seq {
+                    write_output(&mut out, &tid, "", &ref_orfs, &[])?;
+                }
+            }
+        }
+    }
+    out.flush()?;
+
+    if let (Some(builder), Some(dir)) = (graph, args.graph_out.clone()) {
+        let metadata = GraphMetadata {
+            schema_version: SCHEMA_VERSION,
+            pgatk_version: env!("CARGO_PKG_VERSION").to_string(),
+            reference_proteome_md5: String::new(),
+            assembly: None,
+            annotation_release: None,
+            settings: serde_json::json!({
+                "command": "clinvar-to-proteindb",
+                "vcf": args.vcf,
+                "gff": args.gff,
+                "fasta": args.fasta,
+                "assembly_report": args.assembly_report,
+                "output": args.output,
+            }),
+        };
+        builder.write(Path::new(&dir), metadata)?;
+    }
+
+    logging::info(&format!(
+        "ClinVar pipeline complete. Stats: processed={}, clnsig={}, mc={}, no_overlap={}, biotype={}, translated={}",
+        stats.processed, stats.filtered_clnsig, stats.filtered_mc, stats.no_overlap, stats.filtered_biotype, stats.translated
+    ));
+    Ok(())
+}

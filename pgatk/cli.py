@@ -6,6 +6,9 @@ This is the main tool that give access to all commands and options provided by t
 @author ypriverol
 
 """
+import os
+import sys
+
 import click
 from importlib.metadata import version, PackageNotFoundError
 
@@ -64,7 +67,46 @@ cli.add_command(gencode_downloader_cmd.gencode_downloader)
 cli.add_command(gnomad_vcf_downloader_cmd.gnomad_vcf_downloader)
 
 
+_RUST_BINDING_COMMANDS = {
+    "vcf-to-proteindb",
+    "clinvar-to-proteindb",
+    "cbioportal-to-proteindb",
+    "cosmic-to-proteindb",
+    "dnaseq-to-proteindb",
+    "threeframe-translation",
+    "ensembl-check",
+    "generate-decoy",
+    "digest-mutant-protein",
+    "map-peptide2genome",
+    "blast_get_position",
+    "export-fasta",
+}
+
+
 def main():
+    """Entry point.
+
+    Set ``PGATK_USE_RUST=1`` to dispatch core commands through the optional
+    ``pgatk_python`` PyO3 extension. Network downloaders and the default path
+    stay in Python, so the existing CLI and parity oracle are unchanged.
+    """
+    if os.environ.get("PGATK_USE_RUST") == "1" and len(sys.argv) > 1:
+        command = sys.argv[1]
+        if command in _RUST_BINDING_COMMANDS:
+            try:
+                import pgatk_python
+            except ImportError:
+                pass
+            else:
+                try:
+                    pgatk_python.run_command(sys.argv[1:])
+                    return
+                except ValueError as exc:
+                    print(f"Error: {exc}", file=sys.stderr)
+                    raise SystemExit(2) from exc
+                except Exception as exc:  # noqa: BLE001 - surface Rust errors
+                    print(f"Error: {exc}", file=sys.stderr)
+                    raise SystemExit(1) from exc
     cli()
 
 

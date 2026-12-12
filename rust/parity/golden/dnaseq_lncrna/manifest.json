@@ -1,0 +1,26 @@
+{
+  "name": "dnaseq_lncrna",
+  "argv": [
+    "dnaseq-to-proteindb",
+    "--config_file",
+    "ensembl_config.yaml",
+    "--input_fasta",
+    "test.fa",
+    "--output_proteindb",
+    "dnaseq_lncrna.fa",
+    "--protein_prefix",
+    "lncRNA_",
+    "--include_biotypes",
+    "lncRNA,retained_intron",
+    "--skip_including_all_cds"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "dnaseq_lncrna.fa": "3f33be8f8940c2e4b6f135452603dfa3ac5c7b3aa70b871cd4fbb914e5d58f49",
+    "ensembl_config.yaml": "809e390e202a1d8f2bcb5d8ae5e625734b69aa3132dc3fda4c2611414af93dcd",
+    "test.fa": "d9bd05c8c6db1d43705a4296131f617f4c97ef24e4704cf7fd50735348b805cc"
+  }
+}
