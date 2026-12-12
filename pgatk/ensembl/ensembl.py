@@ -343,7 +343,7 @@ class EnsemblDataService(ParameterConfiguration):
         features = db.children(feature, featuretype=feature_types, order_by='end')
         for f in features:
             f_type = f.featuretype
-            coding_features.append([f.start, f.end, f_type])
+            coding_features.append([f.start, f.end, f_type, f.frame])
         return feature.chrom, feature.strand, coding_features
 
     @staticmethod

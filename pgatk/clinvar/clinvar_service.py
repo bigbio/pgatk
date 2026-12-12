@@ -374,7 +374,7 @@ class ClinVarService:
         """Retrieve chromosome, strand and coding feature intervals for a transcript.
 
         Returns ``(chrom, strand, coding_features)`` where *coding_features*
-        is a list of ``[start, end, type]`` triples.  Returns ``(None, None, None)``
+        is a list of ``[start, end, type, frame]`` entries.  Returns ``(None, None, None)``
         when the feature is not found.
         """
         if feature_types is None:
@@ -396,7 +396,7 @@ class ClinVarService:
 
         coding_features = []
         for f in db.children(feature, featuretype=feature_types, order_by="end"):
-            coding_features.append([f.start, f.end, f.featuretype])
+            coding_features.append([f.start, f.end, f.featuretype, f.frame])
         return feature.chrom, feature.strand, coding_features
 
     @staticmethod
