@@ -127,23 +127,25 @@ def get_altseq(
         ref_allele = ref_allele.complement()
         var_allele = var_allele.complement()
 
-    # gffread trims the leading partial codon of a 5'-incomplete CDS from the
-    # CDS= range.  On the plus strand those bases precede the variant in the
-    # genomic walk below, so they must be subtracted from the index.  On the
-    # minus strand they sit at the high-coordinate end, after every variant.
+    # gffread leaves the leading partial codon of a 5'-incomplete CDS out of
+    # the CDS= range, but the genomic CDS features still start at it.  Keep
+    # those `phase` bases while the edit is applied, so variant indices match
+    # the genomic walk below, then drop them from the transcript 5' end.  The
+    # reading frame is anchored upstream, so the first full codon always
+    # starts `phase` bases into the edited sequence, also after an indel.
     phase = five_prime_cds_phase(features_info, strand) if len(cds_info) == 2 else 0
-    lead_trim = phase if strand != '-' else 0
+    phase = min(phase, start_coding_index)  # the bases must exist in the transcript
 
     if strand == '-' and len(cds_info) == 2:
         n = len(ref_seq)
-        ref_seq = ref_seq[n - stop_coding_index:n - start_coding_index]
+        ref_seq = ref_seq[n - stop_coding_index:n - start_coding_index + phase]
     else:
-        ref_seq = ref_seq[start_coding_index:stop_coding_index]
+        ref_seq = ref_seq[start_coding_index - phase:stop_coding_index]
 
     nc_index = 0
     for feature in features_info:
         if var_pos in range(feature[0], feature[1] + 1):
-            var_index_in_cds = nc_index + (var_pos - feature[0]) - lead_trim
+            var_index_in_cds = nc_index + (var_pos - feature[0])
             # Clip the ref allele length to the portion that falls within
             # this feature.  When a multi-base variant extends from an exon
             # into an intron, the intronic bases are absent from the
@@ -164,17 +166,17 @@ def get_altseq(
                     var_pos, intronic_ref_len, feature[0], feature[1],
                     c, exonic_alt_len,
                 )
-            if phase and (var_index_in_cds < 0 or var_index_in_cds + c > len(ref_seq)):
-                logger.debug(
-                    "Variant at %d falls in the untranslated partial codon of a "
-                    "5'-incomplete CDS (phase %d); skipping", var_pos, phase,
-                )
-                return ref_seq, ""
             alt_seq = ref_seq[0:var_index_in_cds] + var_allele + ref_seq[var_index_in_cds + c::]
             if strand == '-':
-                return ref_seq[::-1], alt_seq[::-1]
-            else:
-                return ref_seq, alt_seq
+                ref_seq, alt_seq = ref_seq[::-1], alt_seq[::-1]
+            ref_seq, alt_seq = ref_seq[phase:], alt_seq[phase:]
+            if phase and alt_seq == ref_seq:
+                logger.debug(
+                    "Variant at %d only changes the untranslated partial codon of "
+                    "a 5'-incomplete CDS (phase %d); skipping", var_pos, phase,
+                )
+                return ref_seq, ""
+            return ref_seq, alt_seq
         else:
             # Log when variant starts outside this feature (intron-start)
             var_end_genomic = var_pos + len(ref_allele) - 1
@@ -187,6 +189,8 @@ def get_altseq(
 
         nc_index += (feature[1] - feature[0] + 1)
 
+    if phase:  # drop the partial codon, keeping this path's orientation
+        ref_seq = ref_seq[:len(ref_seq) - phase] if strand == '-' else ref_seq[phase:]
     return ref_seq, alt_seq
 
 

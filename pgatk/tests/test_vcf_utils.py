@@ -181,9 +181,20 @@ class TestGetAltseqFivePrimeIncompleteCDS:
 
     def test_plus_strand_variant_in_partial_codon_is_skipped(self):
         features = [[100, 104, 'CDS', '2'], [200, 202, 'CDS', '0'], [203, 205, 'stop_codon', '0']]
-        _ref, alt = get_altseq(
+        ref, alt = get_altseq(
             self.TRANSCRIPT, Seq("C"), Seq("A"), 100, '+', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
         assert str(alt) == ""
+
+    def test_plus_strand_deletion_across_partial_codon_keeps_frame(self):
+        # Deletes G(101) and T(102): one partial-codon base and the first
+        # translated base.  The frame is anchored upstream, so the shift is
+        # a frameshift of the remaining CDS.
+        features = [[100, 104, 'CDS', '2'], [200, 202, 'CDS', '0'], [203, 205, 'stop_codon', '0']]
+        ref, alt = get_altseq(
+            self.TRANSCRIPT, Seq("CGT"), Seq("C"), 100, '+', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
+        assert str(alt) == "GAAATAA"
 
     def test_minus_strand_snv_lands_on_right_base(self):
         # Genomic 200-204 = revcomp("CGTGG") = CCACG; 100-105 = revcomp("AAATAA").
@@ -196,9 +207,21 @@ class TestGetAltseqFivePrimeIncompleteCDS:
 
     def test_minus_strand_variant_in_partial_codon_is_skipped(self):
         features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 204, 'CDS', '2']]
-        _ref, alt = get_altseq(
+        ref, alt = get_altseq(
             self.TRANSCRIPT, Seq("C"), Seq("T"), 204, '-', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
         assert str(alt) == ""
+
+    def test_minus_strand_deletion_across_partial_codon_keeps_frame(self):
+        # REF=CACG at 201 deletes genomic 202-204: the partial codon CG and
+        # the first translated T.  In frame, it removes the W codon:
+        # [?CG][TGG][AAA][TAA] -> [?GG][AAA][TAA].
+        features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 204, 'CDS', '2']]
+        ref, alt = get_altseq(
+            self.TRANSCRIPT, Seq("CACG"), Seq("C"), 201, '-', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
+        assert str(alt) == "AAATAA"
+        assert str(alt.translate()) == "K*"
 
     def test_frame_zero_unchanged(self):
         transcript = Seq("TGGAAATAA")
