@@ -74,9 +74,20 @@ jobs:
           context: .
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             PGATK_VERSION=${{ steps.version.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Smoke test image
+        if: github.event_name == 'pull_request'
+        run: |
+          IMAGE="$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | head -n 1)"
+          docker run --rm "$IMAGE" --version
+          docker run --rm "$IMAGE" export-fasta --help >/dev/null
+          docker run --rm --entrypoint gffread "$IMAGE" --version
+          docker run --rm --entrypoint bedtools "$IMAGE" --version
+          docker run --rm --entrypoint pip "$IMAGE" check
