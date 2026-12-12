@@ -91,7 +91,7 @@ fn try_download(url: &str, file_name: &str, progress_prefix: &str) -> Result<()>
                     total_size / (1024 * 1024)
                 ));
             }
-        } else if downloaded % (100 * 1024 * 1024) == 0 && downloaded > 0 {
+        } else if downloaded.is_multiple_of(100 * 1024 * 1024) && downloaded > 0 {
             logging::info(&format!(
                 "{}{} MB downloaded ...",
                 if progress_prefix.is_empty() {

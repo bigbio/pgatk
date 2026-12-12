@@ -334,8 +334,7 @@ impl GffDb {
         if types.is_empty() {
             return Vec::new();
         }
-        let placeholders = std::iter::repeat("?")
-            .take(types.len())
+        let placeholders = std::iter::repeat_n("?", types.len())
             .collect::<Vec<_>>()
             .join(",");
         let sql = format!(
@@ -428,8 +427,7 @@ impl GffDb {
         if types.is_empty() {
             return None;
         }
-        let placeholders = std::iter::repeat("?")
-            .take(types.len())
+        let placeholders = std::iter::repeat_n("?", types.len())
             .collect::<Vec<_>>()
             .join(",");
         let sql = format!(

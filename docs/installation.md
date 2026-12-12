@@ -46,25 +46,21 @@ conda install pgatk
 
 ## Available as a container
 
-You can use the pgatk tool already setup on a Docker container. You need to choose from the available tags [here](https://quay.io/repository/biocontainers/pgatk?tab=tags) and replace it in the call below where it says `<tag>`.
-
-!!! note
-    The pip, Bioconda, and existing container packages provide the downloaders
-    and `spectrumai`. Data-generation commands require the Rust binary or the
-    `pgatk_python` extension described above.
+The GHCR image includes the Python downloaders, `spectrumai`, the Rust core,
+`gffread`, and `bedtools`. Pull a release tag or `latest`:
 
 ```bash
-docker pull quay.io/biocontainers/pgatk:<tag>
+docker pull ghcr.io/bigbio/pgatk:<tag>
+docker run --rm ghcr.io/bigbio/pgatk:<tag> --help
 ```
 
+For reproducible runs, prefer a release tag over `latest`. The image is built
+for `linux/amd64`.
+
 !!! note
-    Biocontainers containers do not have a `latest` tag, so a docker pull/run without defining the tag will fail. For instance, a valid call would be (for version 0.0.2):
-
-    ```bash
-    docker run -it quay.io/biocontainers/pgatk:0.0.2--py_0
-    ```
-
-Inside the container, you can either use the Python interactive shell or the command line version.
+    The pip and Bioconda packages provide the downloaders and `spectrumai`.
+    Data-generation commands require the Rust binary or the `pgatk_python`
+    extension described above. The GHCR image already contains both.
 
 ## Use latest source code
 

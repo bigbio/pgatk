@@ -49,6 +49,19 @@ maturin develop --release
 conda install -c bioconda pgatk
 ```
 
+### Docker
+
+The published image includes the Python downloaders/`spectrumai`, the Rust core,
+`gffread`, and `bedtools`:
+
+```bash
+docker pull ghcr.io/bigbio/pgatk:latest
+docker run --rm ghcr.io/bigbio/pgatk:latest --help
+```
+
+Use a release tag (for example `0.0.27`) for reproducible runs. The image is
+built for `linux/amd64`.
+
 ### From source
 
 ```bash

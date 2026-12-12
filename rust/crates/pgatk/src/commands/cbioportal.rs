@@ -471,7 +471,7 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
 
     for row in &rows {
         let mut enst = row.enst.clone();
-        let mut entry = seq_dic.get(&enst).cloned();
+        let entry = seq_dic.get(&enst).cloned();
         let mut gene_name_candidates: Option<Vec<String>> = None;
         let mut seq: Vec<u8> = Vec::new();
         let mut cds_info: Vec<i64> = Vec::new();
@@ -678,7 +678,7 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
             let candidates = gene_name_candidates
                 .clone()
                 .unwrap_or_else(|| vec![enst.clone()]);
-            type Resolved = (String, SeqEntry, Vec<i64>, Vec<u8>, Vec<u8>);
+            type Resolved = (String, Vec<i64>, Vec<u8>, Vec<u8>);
             let mut resolved: Option<Resolved> = None;
             for cand in &candidates {
                 let cand_entry = if gene_name_candidates.is_some() {
@@ -727,14 +727,13 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
                 if coding_alt.is_empty() {
                     continue;
                 }
-                resolved = Some((cand.clone(), cand_entry, cand_cds, coding_ref, coding_alt));
+                resolved = Some((cand.clone(), cand_cds, coding_ref, coding_alt));
                 break;
             }
-            let Some((cand, cand_entry, cand_cds, coding_ref, coding_alt)) = resolved else {
+            let Some((cand, cand_cds, coding_ref, coding_alt)) = resolved else {
                 continue;
             };
             enst = cand;
-            entry = Some(cand_entry);
             cds_info = cand_cds;
             seq = coding_ref;
             seq_mut = coding_alt;

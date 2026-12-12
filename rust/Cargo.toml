@@ -5,7 +5,7 @@ members = ["crates/pgatk", "crates/pgatk-core", "crates/pgatk-graph", "crates/pg
 [workspace.package]
 version = "0.0.27"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.88"
 license = "Apache-2.0"
 repository = "https://github.com/bigbio/pgatk"
 description = "ProteoGenomics Analysis Toolkit"
