@@ -26,7 +26,7 @@ Current equivalence evidence (all byte-for-byte):
 | Rust binary vs Python goldens (all commands) | 25/25 |
 | Rust `--graph-out` + `export-fasta` vs Python goldens | 5/5 |
 | Normal outputs with `--graph-out` enabled vs flat goldens | unchanged |
-| Python CLI with `PGATK_USE_RUST=1` (PyO3) vs Python goldens | 24/24 |
+| Python CLI (default Rust dispatch) vs Python goldens | 24/24 |
 
 The graph → FASTA export suite covers VCF, ClinVar, cBioPortal (GRCh37/38) and
 COSMIC. In addition, `cargo test` includes exhaustive golden tests for
@@ -133,15 +133,19 @@ accepts the core commands (`vcf-to-proteindb`, `clinvar-to-proteindb`,
 mutant protein sequences and want to write a graph without going through the
 CLI.
 
-The Python CLI can opt in to the Rust core without changing its default
-behaviour:
+The Python CLI dispatches all data-generation commands to the Rust core by
+default:
 
 ```bash
-PGATK_USE_RUST=1 pgatk vcf-to-proteindb ... --graph-out graph
+pgatk vcf-to-proteindb ... --graph-out graph
 ```
 
-Only the core commands listed above are dispatched through the binding;
-downloaders stay on the Python path.
+Network downloaders and `spectrumai` remain on the Python implementation.
+`PGATK_USE_PYTHON=1` forces the legacy Python path (used by the parity oracle):
+
+```bash
+PGATK_USE_PYTHON=1 pgatk vcf-to-proteindb ...
+```
 
 ## Layout
 

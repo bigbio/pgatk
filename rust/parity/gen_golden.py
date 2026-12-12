@@ -36,6 +36,7 @@ def env_for_run() -> dict[str, str]:
     env = os.environ.copy()
     env["PATH"] = f"{TOOLS_BIN}:{env.get('PATH', '')}"
     env["PYTHONHASHSEED"] = "0"
+    env["PGATK_USE_PYTHON"] = "1"
     env["PYTHONPATH"] = str(REPO_ROOT)
     env["PYTHONUNBUFFERED"] = "1"
     env["OMP_NUM_THREADS"] = "1"

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare the Python CLI running through the PyO3 bridge against the Python
-goldens. This exercises `PGATK_USE_RUST=1` + `pgatk_python.run_command`.
+goldens. This exercises the default Python CLI dispatch through
+`pgatk_python.run_command`.
 
 The file outputs must match the same golden files used by the flat-Rust parity
 suite; this proves the binding path is not a separate implementation.
@@ -50,7 +51,7 @@ def run_case(case: Case, keep_work: bool) -> list[str]:
 
     work = prepare_work(case, WORK_ROOT)
     env = env_for_run()
-    env["PGATK_USE_RUST"] = "1"
+    env.pop("PGATK_USE_PYTHON", None)
     proc = subprocess.run(
         [sys.executable, "-m", "pgatk.cli", *case.argv],
         cwd=work,

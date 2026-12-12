@@ -20,7 +20,7 @@ echo "==> Graph -> FASTA export parity"
 "${PARITY_DIR}/.venv/bin/python" "${PARITY_DIR}/graph_export_parity.py" --binary "${REPO_ROOT}/rust/target/debug/pgatk" "$@"
 
 if "${PARITY_DIR}/.venv/bin/python" -c "import pgatk_python" >/dev/null 2>&1; then
-  echo "==> PyO3 bridge parity (PGATK_USE_RUST=1)"
+  echo "==> Python CLI -> Rust bridge parity"
   "${PARITY_DIR}/.venv/bin/python" "${PARITY_DIR}/rust_bridge_parity.py" "$@"
 else
   echo "==> PyO3 bridge parity skipped (run rust/parity/build_bindings.sh to enable)"
