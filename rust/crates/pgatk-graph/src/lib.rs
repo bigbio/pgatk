@@ -263,9 +263,13 @@ impl GraphBuilder {
                     "identity".to_string(),
                 )
             };
+        // Include the backbone: two proteins can share a reference
+        // sequence, and the same edit on each must stay a separate
+        // alteration so carriers and combination grouping keep their
+        // protein.
         let alteration_id = md5_hex(&format!(
-            "{}:{}:{}:{}:{}",
-            protein.sequence_md5, start, end, ref_aa, alt_aa
+            "{}:{}:{}:{}:{}:{}",
+            protein.protein_id, protein.sequence_md5, start, end, ref_aa, alt_aa
         ));
         if !self.alterations.contains_key(&alteration_id) {
             self.alterations.insert(

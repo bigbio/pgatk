@@ -228,9 +228,12 @@ impl Iterator for VcfSampleReader {
                             .unwrap_or(".")
                             .to_string();
                         let phased = genotype.contains('|');
+                        // Keep a slot for a missing allele (`.`) so the known
+                        // allele keeps its haplotype index. `-1` marks the
+                        // missing slot; carriers skip non-positive alleles.
                         let alleles: Vec<i32> = genotype
                             .split(['|', '/'])
-                            .filter_map(|a| a.parse::<i32>().ok())
+                            .map(|a| a.parse::<i32>().unwrap_or(-1))
                             .collect();
                         let phase_set = ps_idx
                             .and_then(|idx| values.get(idx))
@@ -322,5 +325,29 @@ mod tests {
         assert_eq!(m.get("A").unwrap(), "1");
         assert_eq!(m.get("FLAG").unwrap(), "");
         assert_eq!(m.get("B").unwrap(), "x=y");
+    }
+
+    #[test]
+    fn missing_allele_keeps_haplotype_slots() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("samples.vcf");
+        let mut f = std::fs::File::create(&path).unwrap();
+        writeln!(f, "##fileformat=VCFv4.3").unwrap();
+        writeln!(
+            f,
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1"
+        )
+        .unwrap();
+        writeln!(f, "1\t100\trs1\tA\tT\t.\tPASS\t.\tGT:PS\t.|1:100").unwrap();
+        writeln!(f, "1\t200\trs2\tC\tG\t.\tPASS\t.\tGT:PS\t1|1:100").unwrap();
+        drop(f);
+
+        let mut reader = VcfSampleReader::open(&path).unwrap();
+        let first = reader.next().unwrap().unwrap();
+        assert_eq!(first.samples[0].alleles, vec![-1, 1]);
+        assert!(first.samples[0].phased);
+        assert_eq!(first.samples[0].phase_set.as_deref(), Some("100"));
+        let second = reader.next().unwrap().unwrap();
+        assert_eq!(second.samples[0].alleles, vec![1, 1]);
     }
 }

@@ -653,7 +653,7 @@ fn add_carriers(builder: &mut GraphBuilder, vcf_path: &Path) -> Result<()> {
             metadata_json: None,
         });
     }
-    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut seen: HashSet<(String, String, Option<String>, Option<u8>)> = HashSet::new();
     for record in reader {
         let record = record?;
         for sample in record.samples {
@@ -669,9 +669,22 @@ fn add_carriers(builder: &mut GraphBuilder, vcf_path: &Path) -> Result<()> {
                     "{}\t{}\t{}\t{}",
                     record.chrom, record.pos, record.ref_allele, alt
                 );
+                let haplotype = if sample.phased {
+                    Some(haplotype_pos as u8)
+                } else {
+                    None
+                };
                 if let Some(ids) = index.get(&key) {
                     for alteration_id in ids {
-                        if !seen.insert((alteration_id.clone(), sample.sample_id.clone())) {
+                        // A homozygous alternate call (`1|1`) carries the same
+                        // alteration on both haplotypes; keep both copies so a
+                        // phased edit on either haplotype can be combined.
+                        if !seen.insert((
+                            alteration_id.clone(),
+                            sample.sample_id.clone(),
+                            sample.phase_set.clone(),
+                            haplotype,
+                        )) {
                             continue;
                         }
                         builder.add_carrier(CarrierRow {
@@ -679,11 +692,7 @@ fn add_carriers(builder: &mut GraphBuilder, vcf_path: &Path) -> Result<()> {
                             sample_id: sample.sample_id.clone(),
                             genotype: Some(sample.genotype.clone()),
                             phase_set: sample.phase_set.clone(),
-                            haplotype: if sample.phased {
-                                Some(haplotype_pos as u8)
-                            } else {
-                                None
-                            },
+                            haplotype,
                         });
                     }
                 }
@@ -777,4 +786,122 @@ fn parse_annotation_indices(
     let ci = find(&consequence_str.to_uppercase());
     let bi = find(&biotype_str.to_uppercase());
     (ti, ci, bi)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pgatk_graph::GraphReader;
+    use tempfile::{tempdir, TempDir};
+
+    /// Two edits of one protein, with VCF origins on chr1:100 and chr1:200.
+    fn graph_with_two_edits() -> (TempDir, GraphBuilder, String) {
+        let dir = tempdir().unwrap();
+        let mut builder = GraphBuilder::new();
+        let protein = ProteinRow::new("P1", "P1", None, None, "MPEPTIDEK");
+        let first = builder
+            .add_variant(
+                protein.clone(),
+                "VPEPTIDEK",
+                Some("missense_variant".to_string()),
+                OriginDraft {
+                    fasta_header: "v1".to_string(),
+                    chrom: Some("1".to_string()),
+                    pos: Some(100),
+                    ref_allele: Some("A".to_string()),
+                    alt_allele: Some("T".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .unwrap();
+        builder
+            .add_variant(
+                protein,
+                "MPEPTIDER",
+                Some("missense_variant".to_string()),
+                OriginDraft {
+                    fasta_header: "v2".to_string(),
+                    chrom: Some("1".to_string()),
+                    pos: Some(200),
+                    ref_allele: Some("C".to_string()),
+                    alt_allele: Some("G".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        (dir, builder, first)
+    }
+
+    fn write_graph(dir: &TempDir, builder: GraphBuilder) -> GraphReader {
+        let graph_dir = dir.path().join("graph");
+        builder
+            .write(
+                &graph_dir,
+                GraphMetadata {
+                    schema_version: SCHEMA_VERSION,
+                    pgatk_version: "test".to_string(),
+                    reference_proteome_md5: String::new(),
+                    assembly: None,
+                    annotation_release: None,
+                    settings: serde_json::json!({}),
+                },
+            )
+            .unwrap();
+        GraphReader::open(&graph_dir).unwrap()
+    }
+
+    fn carrier_haplotypes(reader: &GraphReader, alteration_id: &str) -> Vec<Option<u8>> {
+        let mut haplotypes: Vec<Option<u8>> = reader
+            .carriers
+            .iter()
+            .filter(|c| c.alteration_id == alteration_id)
+            .map(|c| c.haplotype)
+            .collect();
+        haplotypes.sort_unstable();
+        haplotypes
+    }
+
+    #[test]
+    fn homozygous_phased_alt_keeps_both_haplotypes() {
+        let (dir, mut builder, first) = graph_with_two_edits();
+        let vcf = dir.path().join("samples.vcf");
+        std::fs::write(
+            &vcf,
+            "##fileformat=VCFv4.3\n\
+             #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n\
+             1\t100\trs1\tA\tT\t.\tPASS\t.\tGT:PS\t1|1:100\n\
+             1\t200\trs2\tC\tG\t.\tPASS\t.\tGT:PS\t0|1:100\n",
+        )
+        .unwrap();
+        add_carriers(&mut builder, &vcf).unwrap();
+
+        let reader = write_graph(&dir, builder);
+        assert_eq!(carrier_haplotypes(&reader, &first), vec![Some(0), Some(1)]);
+        let combinations = reader.enumerate_combinations(2).unwrap();
+        assert_eq!(combinations.len(), 1);
+        assert_eq!(combinations[0].sequence, "VPEPTIDER");
+    }
+
+    #[test]
+    fn missing_allele_keeps_the_known_haplotype() {
+        let (dir, mut builder, first) = graph_with_two_edits();
+        let vcf = dir.path().join("samples.vcf");
+        std::fs::write(
+            &vcf,
+            "##fileformat=VCFv4.3\n\
+             #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n\
+             1\t100\trs1\tA\tT\t.\tPASS\t.\tGT:PS\t.|1:100\n\
+             1\t200\trs2\tC\tG\t.\tPASS\t.\tGT:PS\t0|1:100\n",
+        )
+        .unwrap();
+        add_carriers(&mut builder, &vcf).unwrap();
+
+        let reader = write_graph(&dir, builder);
+        // The known allele of `.|1` is on haplotype 1, not haplotype 0.
+        assert_eq!(carrier_haplotypes(&reader, &first), vec![Some(1)]);
+        let combinations = reader.enumerate_combinations(2).unwrap();
+        assert_eq!(combinations.len(), 1);
+        assert_eq!(combinations[0].sequence, "VPEPTIDER");
+    }
 }

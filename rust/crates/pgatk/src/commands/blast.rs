@@ -191,7 +191,10 @@ pub fn run(args: BlastGetPositionArgs) -> Result<()> {
         let automaton = AhoCorasick::new(&patterns)?;
         for fasta_seq in fasta_ids.keys() {
             let text = String::from_utf8_lossy(fasta_seq);
-            for mat in automaton.find_iter(text.as_bytes()) {
+            // Overlapping matches matter: a query peptide nested inside a
+            // longer reference peptide is still canonical (Python's
+            // `auto.iter` also reports overlapping matches).
+            for mat in automaton.find_overlapping_iter(text.as_bytes()) {
                 canonical.insert(patterns[mat.pattern().as_usize()].to_string());
             }
         }
@@ -344,4 +347,39 @@ fn blast_set(
         }
     }
     BlastResult::Positions(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn nested_peptides_are_canonical() {
+        let dir = tempdir().unwrap();
+        let fasta = dir.path().join("ref.fa");
+        std::fs::write(&fasta, ">ref\nMPEPTIDEK\n").unwrap();
+        let input = dir.path().join("in.csv");
+        std::fs::write(&input, "sequence,usi\nMPEPTIDEK,1\nPEPTIDEK,2\n").unwrap();
+        let output = dir.path().join("out.csv");
+
+        run(BlastGetPositionArgs {
+            config_file: None,
+            input_psm_to_blast: input.to_string_lossy().into_owned(),
+            output_psm: output.to_string_lossy().into_owned(),
+            input_reference_database: fasta.to_string_lossy().into_owned(),
+            number_of_processes: None,
+        })
+        .unwrap();
+
+        let text = std::fs::read_to_string(output).unwrap();
+        let mut lines = text.lines();
+        assert_eq!(
+            lines.next().unwrap(),
+            "sequence,usi,position,variant,protein"
+        );
+        let rows: Vec<&str> = lines.collect();
+        assert!(rows.iter().any(|r| r.starts_with("MPEPTIDEK,1,canonical,")));
+        assert!(rows.iter().any(|r| r.starts_with("PEPTIDEK,2,canonical,")));
+    }
 }

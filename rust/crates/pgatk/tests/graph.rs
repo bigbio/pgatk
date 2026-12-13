@@ -179,3 +179,103 @@ fn export_enumerates_phased_combinations() {
     assert_eq!(text.matches('>').count(), 3);
     assert!(text.contains("APEPTIDER"));
 }
+
+#[test]
+fn identical_backbones_keep_separate_alterations() {
+    let dir = tempdir().unwrap();
+    let graph_dir = dir.path().join("graph");
+    let mut builder = GraphBuilder::new();
+    let t1 = ProteinRow::new("T1", "T1", None, None, "MKEPTIDEK");
+    let t2 = ProteinRow::new("T2", "T2", None, None, "MKEPTIDEK");
+    let t1_k2q = builder
+        .add_variant(
+            t1.clone(),
+            "MQEPTIDEK",
+            Some("missense_variant".to_string()),
+            OriginDraft {
+                fasta_header: "t1_k2q".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let t1_m1v = builder
+        .add_variant(
+            t1,
+            "VKEPTIDEK",
+            Some("missense_variant".to_string()),
+            OriginDraft {
+                fasta_header: "t1_m1v".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let t2_m1v = builder
+        .add_variant(
+            t2,
+            "VKEPTIDEK",
+            Some("missense_variant".to_string()),
+            OriginDraft {
+                fasta_header: "t2_m1v".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_ne!(
+        t1_m1v, t2_m1v,
+        "the same edit on two identical backbones needs two alteration ids"
+    );
+
+    builder.add_sample(SampleRow {
+        sample_id: "S1".to_string(),
+        cohort: None,
+        ancestry: None,
+        metadata_json: None,
+    });
+    for alteration_id in [t1_k2q.clone(), t2_m1v.clone()] {
+        builder.add_carrier(CarrierRow {
+            alteration_id,
+            sample_id: "S1".to_string(),
+            genotype: Some("0|1".to_string()),
+            phase_set: Some("ps1".to_string()),
+            haplotype: Some(0),
+        });
+    }
+    builder
+        .write(
+            &graph_dir,
+            GraphMetadata {
+                schema_version: SCHEMA_VERSION,
+                pgatk_version: "test".to_string(),
+                reference_proteome_md5: String::new(),
+                assembly: None,
+                annotation_release: None,
+                settings: serde_json::json!({}),
+            },
+        )
+        .unwrap();
+
+    let reader = GraphReader::open(&graph_dir).unwrap();
+    assert_eq!(reader.alterations[&t1_m1v].protein_id, "T1");
+    assert_eq!(reader.alterations[&t2_m1v].protein_id, "T2");
+    assert!(reader.enumerate_combinations(2).unwrap().is_empty());
+
+    Command::cargo_bin("pgatk")
+        .unwrap()
+        .args([
+            "export-fasta",
+            "--graph",
+            graph_dir.to_str().unwrap(),
+            "--output",
+            dir.path().join("out.fa").to_str().unwrap(),
+            "--max-alterations",
+            "2",
+        ])
+        .assert()
+        .success();
+
+    let text = std::fs::read_to_string(dir.path().join("out.fa")).unwrap();
+    assert!(!text.contains("VQEPTIDEK"));
+}
