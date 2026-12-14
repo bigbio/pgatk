@@ -26,7 +26,7 @@ import argparse
 import hashlib
 import os
 import re
-import subprocess
+import subprocess  # nosec B404 - fixed benchmark command list, never a shell
 import sys
 import tempfile
 from pathlib import Path
@@ -56,7 +56,13 @@ def measure(cmd, env, cwd=None):
         time_path = fh.name
     try:
         with open(time_path, "w") as err:
-            proc = subprocess.run(["/usr/bin/time", "-v", *cmd], env=env, cwd=cwd, stdout=subprocess.DEVNULL, stderr=err)
+            proc = subprocess.run(  # nosec B603 - fixed argv list, never a shell
+                ["/usr/bin/time", "-v", *cmd],
+                env=env,
+                cwd=cwd,
+                stdout=subprocess.DEVNULL,
+                stderr=err,
+            )
         text = Path(time_path).read_text(errors="replace")
     finally:
         Path(time_path).unlink(missing_ok=True)
@@ -90,7 +96,9 @@ def main():
     ap.add_argument("--af-field")
     ap.add_argument("--assembly-report")
     ap.add_argument("--threads", type=int, default=8)
-    ap.add_argument("--work", default="/tmp/pgatk-human-bench")
+    ap.add_argument(
+        "--work", default=str(Path(tempfile.gettempdir()) / "pgatk-human-bench")
+    )
     args = ap.parse_args()
 
     work = Path(args.work)
