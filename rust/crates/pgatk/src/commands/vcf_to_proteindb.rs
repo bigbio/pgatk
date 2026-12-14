@@ -12,6 +12,7 @@ use pgatk_core::vcf::{read_vcf, read_vcf_metadata, VcfReader, VcfRecord, VcfSamp
 use pgatk_graph::{
     CarrierRow, GraphBuilder, GraphMetadata, OriginDraft, ProteinRow, SampleRow, SCHEMA_VERSION,
 };
+use rayon::prelude::*;
 use serde_yaml::Value;
 
 use crate::cli::VcfToProteindbArgs;
@@ -131,6 +132,7 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
             Path::new(&args.vcf),
             Path::new(&args.gene_annotations_gtf),
             "transcript_id",
+            args.workers,
         )?);
         annotation_field_name = "transcriptOverlaps".to_string();
         annotated_file.as_ref().expect("annotated VCF").path()
@@ -546,6 +548,7 @@ fn annotate_vcf(
     vcf_path: &Path,
     gtf_path: &Path,
     transcript_str: &str,
+    workers: Option<usize>,
 ) -> Result<tempfile::NamedTempFile> {
     use std::io::{BufRead, Write as _};
 
@@ -599,10 +602,10 @@ fn annotate_vcf(
             .push(record);
     }
 
-    let mut by_variant: HashMap<String, Vec<String>> = HashMap::new();
-    for (chrom, mut chrom_records) in records_by_chrom {
+    let scan = |(chrom, mut chrom_records): (&str, Vec<&VcfRecord>)| {
+        let mut by_variant: HashMap<String, Vec<String>> = HashMap::new();
         let Some(features) = cds_by_chrom.get(chrom) else {
-            continue;
+            return by_variant;
         };
         chrom_records.sort_unstable_by_key(|r| r.pos + r.ref_allele.len() as i64);
         let mut next = 0usize;
@@ -628,7 +631,32 @@ fn annotate_vcf(
                 }
             }
         }
-    }
+        by_variant
+    };
+    let groups: Vec<(&str, Vec<&VcfRecord>)> = records_by_chrom.into_iter().collect();
+    let reduce = |groups: Vec<(&str, Vec<&VcfRecord>)>| {
+        groups
+            .into_par_iter()
+            .map(scan)
+            .reduce(HashMap::new, |mut acc, part| {
+                for (key, mut ids) in part {
+                    let entry = acc.entry(key).or_default();
+                    for id in ids.drain(..) {
+                        if !entry.contains(&id) {
+                            entry.push(id);
+                        }
+                    }
+                }
+                acc
+            })
+    };
+    let by_variant = match workers.filter(|n| *n > 1) {
+        Some(n) => rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build()?
+            .install(|| reduce(groups)),
+        None => reduce(groups),
+    };
 
     let mut input = open_text(vcf_path)?;
     let mut out = tempfile::Builder::new()
@@ -957,7 +985,7 @@ mod tests {
     }
 
     fn annotated_text(vcf: &Path, gtf: &Path) -> String {
-        let file = annotate_vcf(vcf, gtf, "transcript_id").unwrap();
+        let file = annotate_vcf(vcf, gtf, "transcript_id", None).unwrap();
         std::fs::read_to_string(file.path()).unwrap()
     }
 

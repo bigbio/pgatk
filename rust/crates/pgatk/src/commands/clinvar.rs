@@ -11,6 +11,7 @@ use pgatk_core::logging;
 use pgatk_core::variant::{check_overlap, get_altseq, get_orfs_vcf, write_output};
 use pgatk_core::vcf::{read_clinvar_vcf, VcfRecord};
 use pgatk_graph::{GraphBuilder, GraphMetadata, OriginDraft, ProteinRow, SCHEMA_VERSION};
+use rayon::prelude::*;
 use serde_yaml::Value;
 
 use crate::cli::ClinvarToProteindbArgs;
@@ -249,6 +250,7 @@ fn build_overlap_map(
     records: &[VcfRecord],
     gff_file: &Path,
     mapper: &ChromosomeMapper,
+    workers: Option<usize>,
 ) -> Result<HashMap<String, Vec<String>>> {
     use std::io::BufRead;
 
@@ -303,10 +305,10 @@ fn build_overlap_map(
             .push(row);
     }
 
-    let mut result: HashMap<String, Vec<String>> = HashMap::new();
-    for (seqid, mut rows) in rows_by_seqid {
+    let scan = |(seqid, mut rows): (String, Vec<&VcfRecord>)| {
+        let mut result: HashMap<String, Vec<String>> = HashMap::new();
         let Some(features) = by_seqid.get(&seqid) else {
-            continue;
+            return result;
         };
         rows.sort_unstable_by_key(|r| r.pos + r.ref_allele.len() as i64);
         let mut next = 0usize;
@@ -343,7 +345,32 @@ fn build_overlap_map(
                 }
             }
         }
-    }
+        result
+    };
+    let groups: Vec<(String, Vec<&VcfRecord>)> = rows_by_seqid.into_iter().collect();
+    let reduce = |groups: Vec<(String, Vec<&VcfRecord>)>| {
+        groups
+            .into_par_iter()
+            .map(scan)
+            .reduce(HashMap::new, |mut acc, part| {
+                for (key, mut ids) in part {
+                    let entry = acc.entry(key).or_default();
+                    for id in ids.drain(..) {
+                        if !entry.contains(&id) {
+                            entry.push(id);
+                        }
+                    }
+                }
+                acc
+            })
+    };
+    let result = match workers.filter(|n| *n > 1) {
+        Some(n) => rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build()?
+            .install(|| reduce(groups)),
+        None => reduce(groups),
+    };
     Ok(result)
 }
 
@@ -390,7 +417,7 @@ pub fn run(args: ClinvarToProteindbArgs) -> Result<()> {
         .collect();
 
     let (_metadata, records) = read_clinvar_vcf(Path::new(&args.vcf))?;
-    let overlap_map = build_overlap_map(&records, Path::new(&args.gff), &mapper)?;
+    let overlap_map = build_overlap_map(&records, Path::new(&args.gff), &mapper, args.workers)?;
 
     let mut out = BufWriter::new(File::create(&args.output)?);
     let mut stats = Stats::default();
