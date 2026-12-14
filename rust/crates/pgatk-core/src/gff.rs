@@ -506,6 +506,221 @@ impl GffDb {
     }
 }
 
+/// In-memory transcript/exon/CDS index for the translation hot loop.
+///
+/// `GffDb` is a SQLite index; looking up one transcript per variant through it
+/// dominates large ClinVar/VCF runs. This struct keeps only the transcript
+/// metadata, exons and CDS regions, and can be shared by worker threads.
+#[derive(Clone, Debug, Default)]
+pub struct TranscriptFeatures {
+    pub id: String,
+    pub seqid: String,
+    pub strand: String,
+    pub exons: Vec<FeatureRegion>,
+    pub cds: Vec<FeatureRegion>,
+    pub biotype: String,
+}
+
+pub struct FeatureIndex {
+    transcripts: Vec<TranscriptFeatures>,
+    by_id: HashMap<String, usize>,
+    /// Versionless ID (without `rna-`) to the first transcript, mirroring
+    /// cBioPortal's `LIKE 'rna-<bare>.%'` fallback.
+    by_base: HashMap<String, usize>,
+}
+
+fn attr_first(attrs: &HashMap<String, Vec<String>>, key: &str) -> Option<String> {
+    attrs.get(key).and_then(|v| v.first()).cloned()
+}
+
+/// The first parent of a GTF/GFF3 row without building the attribute map.
+fn first_parent(raw: &str, is_gff3: bool) -> Option<String> {
+    if is_gff3 {
+        for part in raw.split(';') {
+            if let Some(value) = part.trim().strip_prefix("Parent=") {
+                return value
+                    .split(',')
+                    .next()
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty());
+            }
+        }
+        None
+    } else {
+        for part in raw.split(';') {
+            let part = part.trim();
+            if let Some(rest) = part.strip_prefix("transcript_id") {
+                return Some(rest.trim().trim_matches('"').to_string());
+            }
+        }
+        None
+    }
+}
+
+impl FeatureIndex {
+    pub fn from_path(path: &Path) -> Result<Self> {
+        use std::io::BufRead;
+        let mut transcripts: Vec<TranscriptFeatures> = Vec::new();
+        let mut by_id: HashMap<String, usize> = HashMap::new();
+        let mut gene_biotype: HashMap<String, String> = HashMap::new();
+        let mut gene_of: Vec<Option<String>> = Vec::new();
+        let mut used_ids: HashMap<String, u32> = HashMap::new();
+
+        // Pass 1: transcript and gene metadata. Parsing attributes only for the
+        // two feature types that need them keeps the child rows allocation-free.
+        let mut reader = open_maybe_gzip(path)?;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 {
+                break;
+            }
+            let text = line.trim_end_matches(['\n', '\r']);
+            if text.trim().is_empty() || text.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<&str> = text.split('\t').collect();
+            if fields.len() < 9 {
+                continue;
+            }
+            let ftype = fields[2];
+            if ftype != "transcript"
+                && ftype != "mRNA"
+                && ftype != "primary_transcript"
+                && ftype != "gene"
+            {
+                continue;
+            }
+            let attrs = parse_attributes(fields[8]);
+            let gff3 = is_gff3_attributes(fields[8]);
+            let (raw_id, parents) = if gff3 {
+                gff3_parent_and_id(&attrs)
+            } else {
+                gtf_parent_and_id(ftype, &attrs)
+            };
+            let raw_id = raw_id.unwrap_or_else(|| format!("auto_{}", transcripts.len()));
+            let count = used_ids.entry(raw_id.clone()).or_insert(0);
+            let id = if *count == 0 {
+                raw_id.clone()
+            } else {
+                format!("{raw_id}_{count}")
+            };
+            *count += 1;
+            if ftype == "gene" {
+                if let Some(b) = attr_first(&attrs, "gene_biotype") {
+                    gene_biotype.insert(id, b);
+                }
+                continue;
+            }
+            let biotype = attr_first(&attrs, "gene_biotype").unwrap_or_default();
+            by_id.insert(id.clone(), transcripts.len());
+            gene_of.push(parents.into_iter().next());
+            transcripts.push(TranscriptFeatures {
+                id,
+                seqid: fields[0].to_string(),
+                strand: fields[6].to_string(),
+                exons: Vec::new(),
+                cds: Vec::new(),
+                biotype,
+            });
+        }
+
+        // Pass 2: attach exon/CDS/stop_codon regions to their transcript.
+        let mut reader = open_maybe_gzip(path)?;
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 {
+                break;
+            }
+            let text = line.trim_end_matches(['\n', '\r']);
+            if text.trim().is_empty() || text.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<&str> = text.split('\t').collect();
+            if fields.len() < 9 {
+                continue;
+            }
+            let ftype = fields[2];
+            if ftype != "exon" && ftype != "CDS" && ftype != "stop_codon" {
+                continue;
+            }
+            let Some(parent) = first_parent(fields[8], is_gff3_attributes(fields[8])) else {
+                continue;
+            };
+            let Some(&ti) = by_id.get(&parent) else {
+                continue;
+            };
+            let region = FeatureRegion {
+                start: fields[3].parse().unwrap_or(0),
+                end: fields[4].parse().unwrap_or(0),
+                featuretype: ftype.to_string(),
+                phase: fields[7].parse().unwrap_or(0),
+            };
+            if ftype == "exon" {
+                transcripts[ti].exons.push(region);
+            } else {
+                transcripts[ti].cds.push(region);
+            }
+        }
+        for (i, transcript) in transcripts.iter_mut().enumerate() {
+            transcript.exons.sort_by_key(|f| f.end);
+            transcript.cds.sort_by_key(|f| f.end);
+            if transcript.biotype.is_empty() {
+                if let Some(gene) = gene_of[i].as_ref() {
+                    if let Some(b) = gene_biotype.get(gene) {
+                        transcript.biotype = b.clone();
+                    }
+                }
+            }
+        }
+
+        let mut index_by_id = HashMap::with_capacity(transcripts.len());
+        let mut index_by_base = HashMap::with_capacity(transcripts.len());
+        for (i, transcript) in transcripts.iter().enumerate() {
+            index_by_id.insert(transcript.id.clone(), i);
+            let bare = transcript.id.strip_prefix("rna-").unwrap_or(&transcript.id);
+            let base = bare.split('.').next().unwrap_or(bare);
+            index_by_base.entry(base.to_string()).or_insert(i);
+        }
+        Ok(Self {
+            transcripts,
+            by_id: index_by_id,
+            by_base: index_by_base,
+        })
+    }
+
+    pub fn get(&self, id: &str) -> Option<&TranscriptFeatures> {
+        // Same fallback order as `GffDb::get_with_fallback`: exact id, bare
+        // versionless id, then the `rna-`-prefixed forms used by GFF3.
+        if let Some(&i) = self.by_id.get(id) {
+            return Some(&self.transcripts[i]);
+        }
+        let bare = id.split('.').next().unwrap_or(id);
+        if bare != id {
+            if let Some(&i) = self.by_id.get(bare) {
+                return Some(&self.transcripts[i]);
+            }
+        }
+        if let Some(&i) = self.by_id.get(&format!("rna-{id}")) {
+            return Some(&self.transcripts[i]);
+        }
+        self.by_id
+            .get(&format!("rna-{bare}"))
+            .map(|&i| &self.transcripts[i])
+    }
+
+    /// cBioPortal's versionless `rna-<bare>.%` fallback.
+    pub fn find_by_stripped_id(&self, id: &str) -> Option<&TranscriptFeatures> {
+        let bare = id.strip_prefix("rna-").unwrap_or(id);
+        let base = bare.split('.').next().unwrap_or(bare);
+        self.by_base.get(base).map(|&i| &self.transcripts[i])
+    }
+
+    pub fn transcript_biotype(&self, id: &str) -> String {
+        self.get(id).map(|t| t.biotype.clone()).unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -619,5 +834,31 @@ NC_1\tsrc\tCDS\t15\t90\t.\t+\t0\tID=cds-P;Parent=rna-T.1
             (cds[0].start, cds[0].end, cds[0].featuretype.as_str()),
             (17735580, 17735582, "stop_codon")
         );
+    }
+
+    #[test]
+    fn feature_index_matches_gffdb() {
+        let dir = tempfile::tempdir().unwrap();
+        let gtf = dir.path().join("x.gtf");
+        std::fs::write(&gtf, GTF).unwrap();
+        let db = GffDb::open(&gtf).unwrap();
+        let index = FeatureIndex::from_path(&gtf).unwrap();
+        let tx = index.get("T1").unwrap();
+        assert_eq!(tx.seqid, db.get("T1").unwrap().seqid);
+        assert_eq!(tx.exons.len(), db.children("T1", &["exon"]).len());
+        assert_eq!(
+            tx.cds.len(),
+            db.children("T1", &["CDS", "stop_codon"]).len()
+        );
+        assert_eq!(index.transcript_biotype("T1"), db.transcript_biotype("T1"));
+
+        let gff3 = dir.path().join("x.gff3");
+        std::fs::write(&gff3, GFF3).unwrap();
+        let db = GffDb::open(&gff3).unwrap();
+        let index = FeatureIndex::from_path(&gff3).unwrap();
+        let tx = index.get("T.1").unwrap();
+        assert_eq!(tx.seqid, "NC_1");
+        assert_eq!(tx.cds.len(), db.children("rna-T.1", &["CDS"]).len());
+        assert_eq!(index.transcript_biotype("T.1"), "protein_coding");
     }
 }

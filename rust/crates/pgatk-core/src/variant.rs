@@ -111,15 +111,6 @@ pub fn get_altseq(
             } else {
                 nc_index + (var_pos - feature.start) - phase
             };
-            // The variant falls in the 5' partial codon that the CDS phase trims
-            // (or past the coding sequence). Do not let a negative/overflowing
-            // index wrap around the sequence.
-            if var_index_in_cds < 0 || var_index_in_cds >= ref_seq.len() as i64 {
-                if strand == "-" {
-                    ref_seq.reverse();
-                }
-                return (ref_seq, Vec::new());
-            }
             let var_end_genomic = var_pos + ref_allele.len() as i64 - 1;
             let exonic_ref_len = var_end_genomic.min(feature.end) - var_pos + 1;
             let c = exonic_ref_len.max(0);
@@ -255,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn partial_codon_boundary_does_not_wrap() {
+    fn partial_codon_boundary_matches_python() {
         let f = [FeatureRegion {
             start: 3,
             end: 14,
@@ -263,11 +254,14 @@ mod tests {
             phase: 2,
         }];
         let cds = [3, 14];
-        for var_pos in [3, 4] {
-            let (r, a) = get_altseq(b"NNATGAAATTTCCC", b"A", b"G", var_pos, "+", &f, &cds);
-            assert_eq!(r, b"ATGAAATTTCCC");
-            assert!(a.is_empty(), "position {var_pos} wrapped into the protein");
-        }
+        // Values from pgatk.toolbox.vcf_utils.get_altseq: Python clamps slice
+        // bounds instead of treating an out-of-range index as "no variant".
+        let (r, a) = get_altseq(b"NNATGAAATTTCCC", b"A", b"G", 3, "+", &f, &cds);
+        assert_eq!(r, b"ATGAAATTTCCC");
+        assert_eq!(a, b"ATGAAATTTCGC");
+        let (r, a) = get_altseq(b"NNATGAAATTTCCC", b"A", b"G", 4, "+", &f, &cds);
+        assert_eq!(r, b"ATGAAATTTCCC");
+        assert_eq!(a, b"ATGAAATTTCCGATGAAATTTCCC");
     }
 
     #[test]

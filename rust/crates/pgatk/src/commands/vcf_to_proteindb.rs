@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use pgatk_core::fasta::{open_text, read_fasta, FastaRecord};
-use pgatk_core::gff::{FeatureRegion, GffDb};
+use pgatk_core::gff::{FeatureIndex, FeatureRegion};
 use pgatk_core::logging;
 use pgatk_core::variant::{check_overlap, get_altseq, get_orfs_vcf, write_output};
 use pgatk_core::vcf::{read_vcf, read_vcf_metadata, VcfReader, VcfRecord, VcfSampleReader};
@@ -17,6 +17,94 @@ use serde_yaml::Value;
 
 use crate::cli::VcfToProteindbArgs;
 use crate::commands::ensembl_common::EnsemblParams;
+
+struct VcfPairJob {
+    record_index: usize,
+    chrom: String,
+    chrom_bare: String,
+    pos: i64,
+    ref_allele: String,
+    alt: String,
+    record_id_suffix: String,
+    source_record_id: String,
+    tid: String,
+    cds_info: Vec<i64>,
+    use_cds: bool,
+    num_orfs: usize,
+    trans_table: u8,
+    consequence: Option<String>,
+    population_af: Option<f64>,
+    source_database: Option<String>,
+}
+
+struct VcfPairOutcome {
+    fasta: Vec<u8>,
+    seq_id: String,
+    ref_orfs: Vec<String>,
+    alt_orfs: Vec<String>,
+}
+
+fn process_vcf_pair(
+    job: &VcfPairJob,
+    features: &FeatureIndex,
+    transcripts: &TranscriptIndex,
+    header_prefix: &str,
+    report_ref_seq: bool,
+) -> Result<Option<VcfPairOutcome>> {
+    let Some(&idx) = transcripts.by_key.get(&job.tid) else {
+        return Ok(None);
+    };
+    let rec = &transcripts.records[idx];
+    let Some(f) = features.get(&job.tid) else {
+        logging::warning(&format!(
+            "Feature {} found in fasta file but not in gtf file. Check that the fasta file and the gtf files match. A common issue is when the fasta file have chromosome patches but not the gtf",
+            job.tid
+        ));
+        return Ok(None);
+    };
+    let features_info: &[FeatureRegion] = if job.use_cds { &f.cds } else { &f.exons };
+    let overlap = check_overlap(
+        job.pos,
+        job.pos + job.ref_allele.len() as i64 - 1,
+        Some(features_info),
+    );
+    if strip_chr_set(&f.seqid) != job.chrom_bare || !overlap {
+        return Ok(None);
+    }
+    let (coding_ref, coding_alt) = get_altseq(
+        &rec.sequence,
+        job.ref_allele.as_bytes(),
+        job.alt.as_bytes(),
+        job.pos,
+        &f.strand,
+        features_info,
+        &job.cds_info,
+    );
+    if coding_alt.is_empty() {
+        return Ok(None);
+    }
+    let (ref_orfs, alt_orfs) =
+        get_orfs_vcf(&coding_ref, &coding_alt, job.trans_table, job.num_orfs)?;
+    let record_id = if job.record_id_suffix.is_empty() {
+        String::new()
+    } else {
+        job.record_id_suffix.clone()
+    };
+    let prefix_part = format!("{header_prefix}{record_id}");
+    let variant_part = format!("{}.{}.{}.{}", job.chrom, job.pos, job.ref_allele, job.alt);
+    let seq_id = format!("{prefix_part}_{variant_part}_{}", job.tid);
+    let mut fasta = Vec::new();
+    write_output(&mut fasta, &seq_id, "", &alt_orfs, &ref_orfs)?;
+    if report_ref_seq {
+        write_output(&mut fasta, &job.tid, "", &ref_orfs, &[])?;
+    }
+    Ok(Some(VcfPairOutcome {
+        fasta,
+        seq_id,
+        ref_orfs,
+        alt_orfs,
+    }))
+}
 
 pub fn run(args: VcfToProteindbArgs) -> Result<()> {
     let graph_out = args.graph_out.clone();
@@ -122,7 +210,7 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
     }
     let mut graph = graph_out.as_ref().map(|_| GraphBuilder::new());
 
-    let db = GffDb::open(Path::new(&args.gene_annotations_gtf))?;
+    let features = FeatureIndex::from_path(Path::new(&args.gene_annotations_gtf))?;
     let transcripts = TranscriptIndex::from_path(Path::new(&args.input_fasta))?;
 
     let mut annotation_field_name = annotation_field_name;
@@ -160,348 +248,350 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
     let mut out = BufWriter::with_capacity(1 << 20, File::create(&output)?);
     let mut stats = Stats::default();
     let accepted_set: HashSet<&str> = accepted_filters.iter().map(String::as_str).collect();
-    type FeatureCache =
-        HashMap<(String, String), (Option<String>, Option<String>, Vec<FeatureRegion>)>;
-    let mut feature_cache: FeatureCache = HashMap::new();
-    let mut seq_cache: HashMap<String, Option<(Vec<u8>, String)>> = HashMap::new();
     let mut transcript_id_mapping: Option<HashMap<String, String>> = None;
-
-    for record in VcfReader::open(vcf_path)? {
-        let record = record?;
-        let mut trans = false;
-        if record
-            .ref_allele
-            .bytes()
-            .any(|b| !matches!(b, b'A' | b'C' | b'G' | b'T'))
-        {
-            stats.invalid += 1;
-            logging::debug(&format!("Invalid VCF record, skipping: {record:?}"));
-            continue;
+    let source_database = Some(
+        match annotation_field_name.as_str() {
+            "CSQ" => "ENSEMBL",
+            "vep" => "gnomAD",
+            _ => "VCF",
         }
-        let alts: Vec<&str> = record
-            .alt
-            .split(',')
-            .filter(|alt| {
-                !alt.is_empty() && alt.bytes().all(|b| matches!(b, b'A' | b'C' | b'G' | b'T'))
-            })
-            .collect();
-        if alts.is_empty() {
-            stats.invalid += 1;
-            logging::debug(&format!("Invalid VCF record, skipping: {record:?}"));
-            continue;
-        }
+        .to_string(),
+    );
+    let pool = match args.workers.filter(|n| *n > 1) {
+        Some(n) => Some(rayon::ThreadPoolBuilder::new().num_threads(n).build()?),
+        None => None,
+    };
 
-        let accepted_is_all = accepted_filters.len() == 1 && accepted_filters[0] == "ALL";
-        if !ignore_filters
-            && !accepted_is_all
-            && !record.filter.is_empty()
-            && record.filter != "."
-            && record.filter != "NA"
-        {
-            let mut filters: HashSet<String> = record
-                .filter
-                .to_uppercase()
-                .split(',')
-                .map(str::to_string)
-                .collect();
-            if record.filter.contains(';') && filters.len() <= 1 {
-                filters = record
-                    .filter
-                    .to_uppercase()
-                    .split(';')
-                    .map(str::to_string)
-                    .collect();
-            }
-            if !filters.iter().all(|f| accepted_set.contains(f.as_str())) {
-                stats.filter_fail += 1;
+    const BATCH: usize = 1024;
+    let mut reader = VcfReader::open(vcf_path)?;
+    let mut batch: Vec<VcfRecord> = Vec::with_capacity(BATCH);
+    loop {
+        batch.clear();
+        for record in reader.by_ref().take(BATCH) {
+            batch.push(record?);
+        }
+        if batch.is_empty() {
+            break;
+        }
+        let n_records = batch.len();
+        let mut jobs: Vec<VcfPairJob> = Vec::new();
+
+        for (record_index, record) in batch.drain(..).enumerate() {
+            if record
+                .ref_allele
+                .bytes()
+                .any(|b| !matches!(b, b'A' | b'C' | b'G' | b'T'))
+            {
+                stats.invalid += 1;
+                logging::debug(&format!("Invalid VCF record, skipping: {record:?}"));
                 continue;
             }
-        }
+            let alts: Vec<&str> = record
+                .alt
+                .split(',')
+                .filter(|alt| {
+                    !alt.is_empty() && alt.bytes().all(|b| matches!(b, b'A' | b'C' | b'G' | b'T'))
+                })
+                .collect();
+            if alts.is_empty() {
+                stats.invalid += 1;
+                logging::debug(&format!("Invalid VCF record, skipping: {record:?}"));
+                continue;
+            }
 
-        if !af_field.is_empty() {
-            let af = match info_value(&record.info, &af_field).and_then(|v| v.parse::<f64>().ok()) {
+            let accepted_is_all = accepted_filters.len() == 1 && accepted_filters[0] == "ALL";
+            if !ignore_filters
+                && !accepted_is_all
+                && !record.filter.is_empty()
+                && record.filter != "."
+                && record.filter != "NA"
+            {
+                let mut filters: HashSet<String> = record
+                    .filter
+                    .to_uppercase()
+                    .split(',')
+                    .map(str::to_string)
+                    .collect();
+                if record.filter.contains(';') && filters.len() <= 1 {
+                    filters = record
+                        .filter
+                        .to_uppercase()
+                        .split(';')
+                        .map(str::to_string)
+                        .collect();
+                }
+                if !filters.iter().all(|f| accepted_set.contains(f.as_str())) {
+                    stats.filter_fail += 1;
+                    continue;
+                }
+            }
+
+            if !af_field.is_empty() {
+                let af =
+                    match info_value(&record.info, &af_field).and_then(|v| v.parse::<f64>().ok()) {
+                        Some(v) => v,
+                        None => {
+                            stats.invalid += 1;
+                            continue;
+                        }
+                    };
+                if af < af_threshold {
+                    stats.af_fail += 1;
+                    continue;
+                }
+            }
+
+            let chrom_bare = strip_chr_set(&record.chrom).to_string();
+            let trans_table = if matches!(chrom_bare.to_uppercase().as_str(), "M" | "MT") {
+                mito_table
+            } else {
+                translation_table
+            };
+            let population_af = if af_field.is_empty() {
+                None
+            } else {
+                info_value(&record.info, &af_field).and_then(|v| v.parse::<f64>().ok())
+            };
+            let source_record_id = record.id.clone();
+            let record_id_suffix = if record.id.is_empty() {
+                String::new()
+            } else {
+                format!("_{}", record.id)
+            };
+            let mut processed_transcript_allele: HashSet<String> = HashSet::new();
+            let transcript_records = match info_value(&record.info, &annotation_field_name) {
                 Some(v) => v,
                 None => {
                     stats.invalid += 1;
+                    logging::debug(&format!(
+                        "skipped record {record:?}, no annotation feature was found"
+                    ));
                     continue;
                 }
             };
-            if af < af_threshold {
-                stats.af_fail += 1;
-                continue;
-            }
-        }
 
-        let chrom_bare = strip_chr_set(&record.chrom);
-        let trans_table = if matches!(chrom_bare.to_uppercase().as_str(), "M" | "MT") {
-            mito_table
-        } else {
-            translation_table
-        };
+            for transcript_record in transcript_records.split(',') {
+                let transcript_info: Vec<&str> = transcript_record.split('|').collect();
 
-        let mut processed_transcript_allele: HashSet<String> = HashSet::new();
-        let transcript_records = match info_value(&record.info, &annotation_field_name) {
-            Some(v) => v,
-            None => {
-                stats.invalid += 1;
-                logging::debug(&format!(
-                    "skipped record {record:?}, no annotation feature was found"
-                ));
-                continue;
-            }
-        };
+                let mut consequence: Option<&str> = None;
+                if let Some(ci) = consequence_index {
+                    match transcript_info.get(ci) {
+                        Some(v) => consequence = Some(v),
+                        None => {
+                            stats.invalid += 1;
+                            continue;
+                        }
+                    }
+                }
+                let mut biotype: Option<&str> = None;
+                if let Some(bi) = biotype_index {
+                    match transcript_info.get(bi) {
+                        Some(v) => biotype = Some(v),
+                        None => {
+                            stats.invalid += 1;
+                            continue;
+                        }
+                    }
+                }
 
-        for transcript_record in transcript_records.split(',') {
-            let transcript_info: Vec<&str> = transcript_record.split('|').collect();
-
-            let mut consequence: Option<&str> = None;
-            if let Some(ci) = consequence_index {
-                match transcript_info.get(ci) {
-                    Some(v) => consequence = Some(v),
+                let transcript_id = match transcript_info.get(transcript_index) {
+                    Some(v) => *v,
                     None => {
                         stats.invalid += 1;
                         continue;
                     }
+                };
+                if transcript_id.is_empty() {
+                    continue;
                 }
-            }
-            let mut biotype: Option<&str> = None;
-            if let Some(bi) = biotype_index {
-                match transcript_info.get(bi) {
-                    Some(v) => biotype = Some(v),
-                    None => {
-                        stats.invalid += 1;
+
+                let transcript_id_v = {
+                    if let Some(map) = &transcript_id_mapping {
+                        map.get(transcript_id)
+                            .cloned()
+                            .unwrap_or_else(|| transcript_id.to_string())
+                    } else {
+                        let map: HashMap<String, String> = transcripts
+                            .keys
+                            .iter()
+                            .map(|k| (k.split('.').next().unwrap_or(k).to_string(), k.clone()))
+                            .collect();
+                        let found = map
+                            .get(transcript_id)
+                            .cloned()
+                            .unwrap_or_else(|| transcript_id.to_string());
+                        transcript_id_mapping = Some(map);
+                        found
+                    }
+                };
+
+                if let Some(c) = consequence {
+                    if exclude_consequences.iter().any(|x| x == c)
+                        || (!include_all_consequences
+                            && !include_consequences.iter().any(|x| x == c))
+                    {
                         continue;
                     }
                 }
-            }
-
-            let transcript_id = match transcript_info.get(transcript_index) {
-                Some(v) => *v,
-                None => {
-                    stats.invalid += 1;
-                    continue;
-                }
-            };
-            if transcript_id.is_empty() {
-                continue;
-            }
-
-            let transcript_id_v = {
-                if let Some(map) = &transcript_id_mapping {
-                    map.get(transcript_id)
-                        .cloned()
-                        .unwrap_or_else(|| transcript_id.to_string())
-                } else {
-                    let map: HashMap<String, String> = transcripts
-                        .keys
-                        .iter()
-                        .map(|k| (k.split('.').next().unwrap_or(k).to_string(), k.clone()))
-                        .collect();
-                    let found = map
-                        .get(transcript_id)
-                        .cloned()
-                        .unwrap_or_else(|| transcript_id.to_string());
-                    transcript_id_mapping = Some(map);
-                    found
-                }
-            };
-
-            if let Some(c) = consequence {
-                if exclude_consequences.iter().any(|x| x == c)
-                    || (!include_all_consequences && !include_consequences.iter().any(|x| x == c))
-                {
-                    continue;
-                }
-            }
-            if let Some(b) = biotype {
-                if exclude_biotypes.iter().any(|x| x == b)
-                    || (!include_all_biotypes && !include_biotypes.iter().any(|x| x == b))
-                {
-                    continue;
-                }
-            }
-
-            let cached_row = seq_cache.get(&transcript_id_v);
-            let (ref_seq, desc) = match cached_row {
-                Some(Some((seq, desc))) => (seq.clone(), desc.clone()),
-                Some(None) => continue,
-                None => match transcripts.by_key.get(&transcript_id_v) {
-                    Some(&idx) => {
-                        let rec = &transcripts.records[idx];
-                        let seq = rec.sequence.clone();
-                        let desc = rec.description.clone();
-                        seq_cache
-                            .insert(transcript_id_v.clone(), Some((seq.clone(), desc.clone())));
-                        (seq, desc)
+                if let Some(b) = biotype {
+                    if exclude_biotypes.iter().any(|x| x == b)
+                        || (!include_all_biotypes && !include_biotypes.iter().any(|x| x == b))
+                    {
+                        continue;
                     }
+                }
+
+                let rec = match transcripts.by_key.get(&transcript_id_v) {
+                    Some(&idx) => &transcripts.records[idx],
                     None => {
                         stats.fasta_missing += 1;
                         logging::debug(&format!(
                             "Feature {transcript_id_v} not found in fasta of the GTF file {record:?}"
                         ));
-                        seq_cache.insert(transcript_id_v.clone(), None);
                         continue;
                     }
-                },
-            };
-
-            let mut feature_types: Vec<String> = vec!["exon".to_string()];
-            let mut cds_info: Vec<i64> = Vec::new();
-            let mut num_orfs = 3usize;
-            if desc.contains("CDS=") {
-                if let Some(token) = desc
-                    .split(' ')
-                    .map(|t| t.trim_matches(|c| c == '[' || c == ']'))
-                    .find(|t| t.starts_with("CDS="))
-                {
-                    if let Some((_, range)) = token.split_once('=') {
-                        let parsed: Option<Vec<i64>> = range
-                            .split('-')
-                            .map(|x| x.trim().parse::<i64>().ok())
-                            .collect();
-                        if let Some(vals) = parsed {
-                            cds_info = vals;
-                            feature_types = vec!["CDS".to_string(), "stop_codon".to_string()];
-                            num_orfs = 1;
-                        }
-                    }
-                }
-            }
-
-            let cache_key = (transcript_id_v.clone(), feature_types.join(","));
-            let (chrom, strand, features_info) = if let Some(cached) = feature_cache.get(&cache_key)
-            {
-                cached.clone()
-            } else {
-                let bare_id = transcript_id_v
-                    .split('.')
-                    .next()
-                    .unwrap_or(transcript_id_v.as_str());
-                let resolved = db.get(&transcript_id_v).or_else(|| db.get(bare_id));
-                let value = match resolved {
-                    Some(feature) => {
-                        let types: Vec<&str> = feature_types.iter().map(String::as_str).collect();
-                        (
-                            Some(feature.seqid.clone()),
-                            Some(feature.strand.clone()),
-                            db.children(&feature.id, &types),
-                        )
-                    }
-                    None => {
-                        logging::warning(&format!(
-                            "Feature {} found in fasta file but not in gtf file. Check that the fasta file and the gtf files match. A common issue is when the fasta file have chromosome patches but not the gtf",
-                            transcript_id_v
-                        ));
-                        (None, None, Vec::new())
-                    }
                 };
-                feature_cache.insert(cache_key, value.clone());
-                value
-            };
-            let (Some(chrom), Some(strand)) = (chrom, strand) else {
-                continue;
-            };
 
-            for alt in &alts {
-                let dedup_key = format!("{transcript_id}{}{}", record.ref_allele, alt);
-                if !processed_transcript_allele.insert(dedup_key) {
-                    continue;
-                }
-
-                let overlap = check_overlap(
-                    record.pos,
-                    record.pos + record.ref_allele.len() as i64 - 1,
-                    Some(&features_info),
-                );
-                if strip_chr_set(&chrom) == chrom_bare && overlap {
-                    let (coding_ref, coding_alt) = get_altseq(
-                        &ref_seq,
-                        record.ref_allele.as_bytes(),
-                        alt.as_bytes(),
-                        record.pos,
-                        &strand,
-                        &features_info,
-                        &cds_info,
-                    );
-                    if !coding_alt.is_empty() {
-                        let (ref_orfs, alt_orfs) =
-                            get_orfs_vcf(&coding_ref, &coding_alt, trans_table, num_orfs)?;
-                        let record_id = if record.id.is_empty() {
-                            String::new()
-                        } else {
-                            format!("_{}", record.id)
-                        };
-                        let prefix_part = format!("{header_prefix}{record_id}");
-                        let variant_part = format!(
-                            "{}.{}.{}.{}",
-                            record.chrom, record.pos, record.ref_allele, alt
-                        );
-                        let seq_id = format!("{prefix_part}_{variant_part}_{transcript_id_v}");
-                        write_output(&mut out, &seq_id, "", &alt_orfs, &ref_orfs)?;
-                        if let Some(builder) = graph.as_mut() {
-                            let source_database = match annotation_field_name.as_str() {
-                                "CSQ" => Some("ENSEMBL".to_string()),
-                                "vep" => Some("gnomAD".to_string()),
-                                _ => Some("VCF".to_string()),
-                            };
-                            let population_af = if af_field.is_empty() {
-                                None
-                            } else {
-                                info_value(&record.info, &af_field)
-                                    .and_then(|v| v.parse::<f64>().ok())
-                            };
-                            for (frame_idx, alt_orf) in alt_orfs.iter().enumerate() {
-                                if ref_orfs.iter().any(|r| r == alt_orf) {
-                                    continue;
-                                }
-                                let protein_id = if num_orfs > 1 {
-                                    format!("{transcript_id_v}_RF{}", frame_idx + 1)
-                                } else {
-                                    transcript_id_v.clone()
-                                };
-                                let header = if num_orfs > 1 {
-                                    format!("{seq_id}_{}", frame_idx + 1)
-                                } else {
-                                    seq_id.clone()
-                                };
-                                let protein = ProteinRow::new(
-                                    protein_id.clone(),
-                                    transcript_id_v.clone(),
-                                    None,
-                                    Some(transcript_id_v.clone()),
-                                    ref_orfs[frame_idx].clone(),
-                                );
-                                builder.add_variant(
-                                    protein,
-                                    alt_orf,
-                                    consequence.map(str::to_string),
-                                    OriginDraft {
-                                        fasta_header: header,
-                                        chrom: Some(record.chrom.clone()),
-                                        pos: Some(record.pos as u64),
-                                        ref_allele: Some(record.ref_allele.clone()),
-                                        alt_allele: Some(alt.to_string()),
-                                        transcript: Some(transcript_id_v.clone()),
-                                        source_database: source_database.clone(),
-                                        record_id: Some(record.id.clone()),
-                                        population_af,
-                                        evidence: consequence.map(str::to_string),
-                                        ..Default::default()
-                                    },
-                                )?;
+                let mut cds_info: Vec<i64> = Vec::new();
+                let mut use_cds = false;
+                let mut num_orfs = 3usize;
+                if rec.description.contains("CDS=") {
+                    if let Some(token) = rec
+                        .description
+                        .split(' ')
+                        .map(|t| t.trim_matches(|c| c == '[' || c == ']'))
+                        .find(|t| t.starts_with("CDS="))
+                    {
+                        if let Some((_, range)) = token.split_once('=') {
+                            let parsed: Option<Vec<i64>> = range
+                                .split('-')
+                                .map(|x| x.trim().parse::<i64>().ok())
+                                .collect();
+                            if let Some(vals) = parsed {
+                                cds_info = vals;
+                                use_cds = true;
+                                num_orfs = 1;
                             }
                         }
-                        trans = true;
-                        if report_ref_seq {
-                            write_output(&mut out, &transcript_id_v, "", &ref_orfs, &[])?;
-                        }
                     }
+                }
+
+                for alt in &alts {
+                    let dedup_key = format!("{transcript_id}{}{}", record.ref_allele, alt);
+                    if !processed_transcript_allele.insert(dedup_key) {
+                        continue;
+                    }
+                    jobs.push(VcfPairJob {
+                        record_index,
+                        chrom: record.chrom.clone(),
+                        chrom_bare: chrom_bare.clone(),
+                        pos: record.pos,
+                        ref_allele: record.ref_allele.clone(),
+                        alt: (*alt).to_string(),
+                        record_id_suffix: record_id_suffix.clone(),
+                        source_record_id: source_record_id.clone(),
+                        tid: transcript_id_v.clone(),
+                        cds_info: cds_info.clone(),
+                        use_cds,
+                        num_orfs,
+                        trans_table,
+                        consequence: consequence.map(str::to_string),
+                        population_af,
+                        source_database: source_database.clone(),
+                    });
                 }
             }
         }
-        if trans {
-            stats.success += 1;
+
+        let mut success_records = vec![false; n_records];
+        if graph.is_some() {
+            for job in &jobs {
+                let Some(outcome) =
+                    process_vcf_pair(job, &features, &transcripts, &header_prefix, report_ref_seq)?
+                else {
+                    continue;
+                };
+                out.write_all(&outcome.fasta)?;
+                success_records[job.record_index] = true;
+                if let Some(builder) = graph.as_mut() {
+                    for (frame_idx, alt_orf) in outcome.alt_orfs.iter().enumerate() {
+                        if outcome.ref_orfs.iter().any(|r| r == alt_orf) {
+                            continue;
+                        }
+                        let protein_id = if job.num_orfs > 1 {
+                            format!("{}_RF{}", job.tid, frame_idx + 1)
+                        } else {
+                            job.tid.clone()
+                        };
+                        let header = if job.num_orfs > 1 {
+                            format!("{}_{}", outcome.seq_id, frame_idx + 1)
+                        } else {
+                            outcome.seq_id.clone()
+                        };
+                        let protein = ProteinRow::new(
+                            protein_id.clone(),
+                            job.tid.clone(),
+                            None,
+                            Some(job.tid.clone()),
+                            outcome.ref_orfs[frame_idx].clone(),
+                        );
+                        builder.add_variant(
+                            protein,
+                            alt_orf,
+                            job.consequence.clone(),
+                            OriginDraft {
+                                fasta_header: header,
+                                chrom: Some(job.chrom.clone()),
+                                pos: Some(job.pos as u64),
+                                ref_allele: Some(job.ref_allele.clone()),
+                                alt_allele: Some(job.alt.clone()),
+                                transcript: Some(job.tid.clone()),
+                                source_database: job.source_database.clone(),
+                                record_id: Some(job.source_record_id.clone()),
+                                population_af: job.population_af,
+                                evidence: job.consequence.clone(),
+                                ..Default::default()
+                            },
+                        )?;
+                    }
+                }
+            }
+        } else {
+            let outcomes: Vec<Option<VcfPairOutcome>> = match pool.as_ref() {
+                Some(pool) => pool.install(|| {
+                    jobs.par_iter()
+                        .map(|job| {
+                            process_vcf_pair(
+                                job,
+                                &features,
+                                &transcripts,
+                                &header_prefix,
+                                report_ref_seq,
+                            )
+                        })
+                        .collect::<Result<Vec<_>>>()
+                })?,
+                None => jobs
+                    .iter()
+                    .map(|job| {
+                        process_vcf_pair(
+                            job,
+                            &features,
+                            &transcripts,
+                            &header_prefix,
+                            report_ref_seq,
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()?,
+            };
+            for (job, outcome) in jobs.iter().zip(outcomes) {
+                if let Some(outcome) = outcome {
+                    out.write_all(&outcome.fasta)?;
+                    success_records[job.record_index] = true;
+                }
+            }
         }
+        stats.success += success_records.iter().filter(|v| **v).count();
     }
     out.flush()?;
 
@@ -556,9 +646,10 @@ fn annotate_vcf(
 
     // CDS intervals grouped by chromosome, sorted by start; the sweep below then
     // only touches the intervals that can overlap the current variant.
-    let mut cds_by_chrom: HashMap<String, Vec<(i64, i64, String)>> = HashMap::new();
+    let mut cds_by_chrom: HashMap<String, Vec<(i64, i64, usize, String)>> = HashMap::new();
     let mut reader = open_text(gtf_path)?;
     let mut line = String::new();
+    let mut row_order = 0usize;
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 {
@@ -573,6 +664,8 @@ fn annotate_vcf(
         }
         let feature_start: i64 = fields[3].parse().unwrap_or(0);
         let feature_end: i64 = fields[4].parse().unwrap_or(0);
+        let order = row_order;
+        row_order += 1;
         let mut transcript_id = String::new();
         for info in fields[8].split(';') {
             let info = info.trim();
@@ -588,7 +681,7 @@ fn annotate_vcf(
         cds_by_chrom
             .entry(fields[0].to_string())
             .or_default()
-            .push((feature_start, feature_end, transcript_id));
+            .push((feature_start, feature_end, order, transcript_id));
     }
     for features in cds_by_chrom.values_mut() {
         features.sort_unstable_by_key(|f| f.0);
@@ -607,16 +700,21 @@ fn annotate_vcf(
         let Some(features) = cds_by_chrom.get(chrom) else {
             return by_variant;
         };
-        chrom_records.sort_unstable_by_key(|r| r.pos + r.ref_allele.len() as i64);
+        chrom_records.sort_unstable_by_key(|r| r.pos);
         let mut next = 0usize;
-        let mut active: Vec<(i64, &str)> = Vec::new();
+        let mut active: Vec<(i64, i64, usize, &str)> = Vec::new();
         for record in chrom_records {
             let var_end = record.pos + record.ref_allele.len() as i64 - 1;
             while next < features.len() && features[next].0 <= var_end {
-                active.push((features[next].1, features[next].2.as_str()));
+                active.push((
+                    features[next].0,
+                    features[next].1,
+                    features[next].2,
+                    features[next].3.as_str(),
+                ));
                 next += 1;
             }
-            active.retain(|(end, _)| *end >= record.pos);
+            active.retain(|(_, end, _, _)| *end >= record.pos);
             if active.is_empty() {
                 continue;
             }
@@ -625,9 +723,17 @@ fn annotate_vcf(
                 record.chrom, record.pos, record.ref_allele, record.alt
             );
             let entry = by_variant.entry(key).or_default();
-            for (_, transcript_id) in &active {
+            // Python's bedtools pass emits GTF rows in file order; sorting the
+            // matches by their original row keeps that order deterministic.
+            let mut hits: Vec<(usize, &str)> = active
+                .iter()
+                .filter(|(start, _, _, _)| *start <= var_end)
+                .map(|(_, _, order, t)| (*order, *t))
+                .collect();
+            hits.sort_unstable_by_key(|(order, _)| *order);
+            for (_, transcript_id) in hits {
                 if !entry.iter().any(|t| t == transcript_id) {
-                    entry.push((*transcript_id).to_string());
+                    entry.push(transcript_id.to_string());
                 }
             }
         }

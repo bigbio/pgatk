@@ -85,6 +85,9 @@ def main():
     ap.add_argument("--gtf")
     ap.add_argument("--psm-csv")
     ap.add_argument("--vcf")
+    ap.add_argument("--annotated-vcf", help="VCF with a CSQ/vep INFO annotation, for vcf-to-proteindb")
+    ap.add_argument("--annotation-field-name", default="vep")
+    ap.add_argument("--af-field")
     ap.add_argument("--assembly-report")
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--work", default="/tmp/pgatk-human-bench")
@@ -116,6 +119,19 @@ def main():
             [args.python, "-m", "pgatk.cli", "blast_get_position", "-i", args.psm_csv,
              "-o", str(work / "py_blast.tsv"), "-r", args.protein_fasta, "-n", threads],
             py_env, work / "rust_blast.tsv", work / "py_blast.tsv", args.python_src,
+        )
+
+    if args.annotated_vcf and args.gtf and args.cdna_fasta:
+        af = ["--af_field", args.af_field] if args.af_field else []
+        run_pair(
+            "vcf-to-proteindb",
+            [args.rust, "vcf-to-proteindb", "-v", args.annotated_vcf, "-g", args.gtf,
+             "-f", args.cdna_fasta, "-o", str(work / "rust_vcf.fa"),
+             "--annotation_field_name", args.annotation_field_name, *af, "-w", threads],
+            [args.python, "-m", "pgatk.cli", "vcf-to-proteindb", "-v", args.annotated_vcf,
+             "-g", args.gtf, "-f", args.cdna_fasta, "-o", str(work / "py_vcf.fa"),
+             "--annotation_field_name", args.annotation_field_name, *af, "-w", threads],
+            py_env, work / "rust_vcf.fa", work / "py_vcf.fa", args.python_src,
         )
 
     if args.vcf and args.gtf and args.cdna_fasta and args.assembly_report:

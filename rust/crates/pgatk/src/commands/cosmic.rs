@@ -1,20 +1,18 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufRead, BufWriter, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use pgatk_core::config::{self, as_string, comma_list, Params};
-use pgatk_core::fasta::{read_fasta, FastaRecord};
+use pgatk_core::fasta::{open_text, read_fasta, FastaRecord};
 use pgatk_core::logging;
 use pgatk_core::translate::translate;
 use pgatk_graph::{GraphBuilder, GraphMetadata, OriginDraft, ProteinRow, SCHEMA_VERSION};
 use serde_yaml::Value;
 
 use crate::cli::CosmicToProteindbArgs;
-use crate::commands::cgenomes_common::{
-    get_mut_pro_seq, keep_ascii_letters, read_latin1, with_suffix_empty,
-};
+use crate::commands::cgenomes_common::{get_mut_pro_seq, keep_ascii_letters, with_suffix_empty};
 
 pub fn run(args: CosmicToProteindbArgs) -> Result<()> {
     let graph_out = args.graph_out.clone();
@@ -113,9 +111,12 @@ pub fn run(args: CosmicToProteindbArgs) -> Result<()> {
         }
     }
 
-    let mutation_text = read_latin1(Path::new(&mutation_file))?;
-    let mut lines = mutation_text.lines();
-    let header_line = lines.next().unwrap_or("");
+    let mut mutation_input = open_text(Path::new(&mutation_file))?;
+    let mut line_bytes: Vec<u8> = Vec::new();
+    let mut header_line = String::new();
+    if mutation_input.read_until(b'\n', &mut line_bytes)? > 0 {
+        header_line = decode_latin1_line(&line_bytes);
+    }
     let col_header: Vec<&str> = header_line.trim().split('\t').collect();
     let find = |name: &str| -> Result<usize> {
         col_header
@@ -162,7 +163,12 @@ pub fn run(args: CosmicToProteindbArgs) -> Result<()> {
     let mut ref_mismatch_count = 0usize;
     let mut unsupported_count = 0usize;
 
-    for line in lines {
+    loop {
+        line_bytes.clear();
+        if mutation_input.read_until(b'\n', &mut line_bytes)? == 0 {
+            break;
+        }
+        let line = decode_latin1_line(&line_bytes);
         let row: Vec<&str> = line.trim().split('\t').collect();
         if row.len() <= max_col {
             continue;
@@ -349,6 +355,15 @@ pub fn run(args: CosmicToProteindbArgs) -> Result<()> {
         builder.write(Path::new(&dir), metadata)?;
     }
     Ok(())
+}
+
+fn decode_latin1_line(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    }
 }
 
 fn md5_short(text: &str) -> String {

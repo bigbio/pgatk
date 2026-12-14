@@ -1,14 +1,15 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufRead, BufWriter, Write};
 use std::path::Path;
 
 use anyhow::Result;
 use pgatk_core::config::{self, as_string, comma_list, Params};
-use pgatk_core::fasta::{read_fasta, read_to_string};
-use pgatk_core::gff::{FeatureRegion, GffDb};
+use pgatk_core::fasta::{open_text, read_fasta, read_to_string};
+use pgatk_core::gff::{FeatureIndex, FeatureRegion};
 use pgatk_core::logging;
 use pgatk_graph::{GraphBuilder, GraphMetadata, OriginDraft, ProteinRow, SCHEMA_VERSION};
+use rayon::prelude::*;
 use serde_yaml::Value;
 
 use crate::cli::CbioportalToProteindbArgs;
@@ -127,18 +128,22 @@ fn get_value_per_sample(
 }
 
 fn load_gff_features(
-    db: &GffDb,
+    index: &FeatureIndex,
     transcript_id: &str,
 ) -> (Option<String>, Option<String>, Vec<FeatureRegion>) {
-    let bare = transcript_id.split('.').next().unwrap_or(transcript_id);
-    let feature = db
-        .get_with_fallback(transcript_id)
-        .or_else(|| db.find_by_stripped_id(bare, &["mRNA", "transcript", "primary_transcript"]));
-    match feature {
-        Some(f) => {
-            let features = db.children(&f.id, &["CDS"]);
-            (Some(f.seqid), Some(f.strand), features)
-        }
+    match index
+        .get(transcript_id)
+        .or_else(|| index.find_by_stripped_id(transcript_id))
+    {
+        Some(f) => (
+            Some(f.seqid.clone()),
+            Some(f.strand.clone()),
+            f.cds
+                .iter()
+                .filter(|region| region.featuretype == "CDS")
+                .cloned()
+                .collect(),
+        ),
         None => {
             logging::warning(&format!(
                 "Transcript {} not found in GFF annotation database.",
@@ -304,16 +309,16 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
         }
     }
 
-    let gff_db = if gff_file.is_empty() {
+    let gff_index = if gff_file.is_empty() {
         None
     } else {
-        Some(GffDb::open(Path::new(&gff_file))?)
+        Some(FeatureIndex::from_path(Path::new(&gff_file))?)
     };
 
     // Phase 1: parse + pre-filter rows.
     let includes_all =
         include_variant_classifications.len() == 1 && include_variant_classifications[0] == "all";
-    let text = read_to_string(Path::new(&mutation_file))?;
+    let mutation_reader = open_text(Path::new(&mutation_file))?;
     let required = [
         "HGVSc",
         "Transcript_ID",
@@ -336,7 +341,8 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
     let mut header_detected = false;
     let mut rows: Vec<MafRow> = Vec::new();
 
-    for (i, line) in text.lines().enumerate() {
+    for (i, line) in mutation_reader.lines().enumerate() {
+        let line = line?;
         let row: Vec<&str> = line.trim().split('\t').collect();
         if row.first() == Some(&"#") {
             continue;
@@ -465,327 +471,348 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
         ref_allele: Option<String>,
         alt_allele: Option<String>,
     }
-    let mut results: Vec<CbioResult> = Vec::new();
-    type FeatureCache = HashMap<String, (Option<String>, Option<String>, Vec<FeatureRegion>)>;
-    let mut gff_cache: FeatureCache = HashMap::new();
+    let gff_index = gff_index.as_ref();
+    let translate_chunk = |chunk: &[MafRow]| -> Result<Vec<CbioResult>> {
+        let mut chunk_results: Vec<CbioResult> = Vec::new();
+        for row in chunk {
+            let mut enst = row.enst.clone();
+            let entry = seq_dic.get(&enst).cloned();
+            let mut gene_name_candidates: Option<Vec<String>> = None;
+            let mut seq: Vec<u8> = Vec::new();
+            let mut cds_info: Vec<i64> = Vec::new();
 
-    for row in &rows {
-        let mut enst = row.enst.clone();
-        let entry = seq_dic.get(&enst).cloned();
-        let mut gene_name_candidates: Option<Vec<String>> = None;
-        let mut seq: Vec<u8> = Vec::new();
-        let mut cds_info: Vec<i64> = Vec::new();
-
-        if entry.is_none() {
-            if row.pos.is_empty() && gff_db.is_some() {
-                gene_name_candidates = gene_tids.get(&row.gene).cloned();
-                if gene_name_candidates
-                    .as_ref()
-                    .map(|v| v.is_empty())
-                    .unwrap_or(true)
-                {
-                    logging::debug(&format!(
+            if entry.is_none() {
+                if row.pos.is_empty() && gff_index.is_some() {
+                    gene_name_candidates = gene_tids.get(&row.gene).cloned();
+                    if gene_name_candidates
+                        .as_ref()
+                        .map(|v| v.is_empty())
+                        .unwrap_or(true)
+                    {
+                        logging::debug(&format!(
                         "No FASTA record or GFF candidates for gene '{}' (Transcript_ID={}); skipping line {}",
                         row.gene, enst, row.idx
                     ));
-                    continue;
-                }
-            } else {
-                logging::warning(&format!(
-                    "No matching record for gene ({}) from row {} in FASTA file",
-                    enst, row.idx
-                ));
-                continue;
-            }
-        } else if let Some(e) = &entry {
-            cds_info = e.cds.clone();
-            if (cds_info.is_empty() || skip_including_all_cds)
-                && !e.biotype.is_empty()
-                && (exclude_biotypes.iter().any(|x| x == &e.biotype)
-                    || (!include_biotypes.iter().any(|x| x == &e.biotype)
-                        && (include_biotypes.len() != 1 || include_biotypes[0] != "all")))
-            {
-                continue;
-            }
-            seq = if !cds_info.is_empty() {
-                slice_py(&e.seq, cds_info[0] - 1, cds_info[1])
-            } else {
-                e.seq.clone()
-            };
-        }
-
-        let mut seq_mut: Vec<u8> = Vec::new();
-
-        if !row.pos.is_empty() {
-            let cdna_pos = match row.pos.find(':') {
-                Some(i) => &row.pos[i + 1..],
-                None => row.pos.as_str(),
-            };
-
-            if row.vartype == "SNP" {
-                let enst_pos = match digit_runs(cdna_pos).first() {
-                    Some(v) => *v,
-                    None => {
-                        logging::warning(&format!(
-                            "Incorrect SNP format or record {} {}",
-                            row.idx, row.pos
-                        ));
                         continue;
                     }
-                };
-                if !row.pos.contains('>') {
+                } else {
                     logging::warning(&format!(
-                        "SNP position string missing '>' (line {}): {}",
-                        row.idx, row.pos
+                        "No matching record for gene ({}) from row {} in FASTA file",
+                        enst, row.idx
                     ));
                     continue;
                 }
-                let arrow = row.pos.find('>').unwrap();
-                let bytes = row.pos.as_bytes();
-                if arrow == 0 || arrow + 1 >= bytes.len() {
+            } else if let Some(e) = &entry {
+                cds_info = e.cds.clone();
+                if (cds_info.is_empty() || skip_including_all_cds)
+                    && !e.biotype.is_empty()
+                    && (exclude_biotypes.iter().any(|x| x == &e.biotype)
+                        || (!include_biotypes.iter().any(|x| x == &e.biotype)
+                            && (include_biotypes.len() != 1 || include_biotypes[0] != "all")))
+                {
                     continue;
                 }
-                let ref_dna = bytes[arrow - 1] as char;
-                let mut_dna = bytes[arrow + 1] as char;
-                if !matches!(mut_dna, 'A' | 'T' | 'C' | 'G') {
-                    logging::warning(&format!("{} is not a nucleotide base {}", mut_dna, row.pos));
-                    continue;
-                }
-                let idx = enst_pos - 1;
-                if idx >= 0 && (idx as usize) < seq.len() && seq[idx as usize] == ref_dna as u8 {
-                    let mut mutated = slice_py(&seq, 0, idx);
-                    mutated.push(mut_dna as u8);
-                    mutated.extend_from_slice(&slice_py(&seq, idx + 1, seq.len() as i64));
-                    seq_mut = mutated;
-                } else if idx >= 0 && (idx as usize) < seq.len() {
-                    logging::warning(&format!(
-                        "incorrect substitution, unmatched nucleotide {} {}",
-                        row.pos, enst
-                    ));
-                }
-            } else if row.vartype == "DEL" {
-                let part0 = cdna_pos.split('_').next().unwrap_or("");
-                let enst_pos = match digit_runs(part0).first() {
-                    Some(v) => *v,
-                    None => {
-                        logging::warning(&format!(
-                            "incorrect del format or record {} {}",
-                            row.idx, row.pos
-                        ));
-                        continue;
-                    }
+                seq = if !cds_info.is_empty() {
+                    slice_py(&e.seq, cds_info[0] - 1, cds_info[1])
+                } else {
+                    e.seq.clone()
                 };
-                let del_dna = row.pos.split("del").nth(1).unwrap_or("");
-                if !del_dna.is_empty() {
-                    let idx = enst_pos - 1;
-                    if idx >= 0 && (idx as usize) < seq.len() {
-                        let end = (idx as usize + del_dna.len()).min(seq.len());
-                        if &seq[idx as usize..end] == del_dna.as_bytes() {
-                            let mut mutated = slice_py(&seq, 0, idx);
-                            mutated.extend_from_slice(&slice_py(
-                                &seq,
-                                idx + del_dna.len() as i64,
-                                seq.len() as i64,
-                            ));
-                            seq_mut = mutated;
-                        } else {
+            }
+
+            let mut seq_mut: Vec<u8> = Vec::new();
+
+            if !row.pos.is_empty() {
+                let cdna_pos = match row.pos.find(':') {
+                    Some(i) => &row.pos[i + 1..],
+                    None => row.pos.as_str(),
+                };
+
+                if row.vartype == "SNP" {
+                    let enst_pos = match digit_runs(cdna_pos).first() {
+                        Some(v) => *v,
+                        None => {
                             logging::warning(&format!(
-                                "incorrect deletion, unmatched nucleotide {}",
-                                row.pos
+                                "Incorrect SNP format or record {} {}",
+                                row.idx, row.pos
                             ));
+                            continue;
                         }
-                    }
-                } else {
-                    let parts: Vec<&str> = cdna_pos.split('_').collect();
-                    let mut del_len = 1i64;
-                    if parts.len() >= 2 {
-                        match digit_runs(parts[1]).first() {
-                            Some(end_pos) => del_len = *end_pos - enst_pos + 1,
-                            None => continue,
-                        }
-                    }
-                    if del_len <= 0 || enst_pos - 1 + del_len > seq.len() as i64 {
+                    };
+                    if !row.pos.contains('>') {
                         logging::warning(&format!(
-                            "deletion out of range for {} (len={})",
-                            row.pos, del_len
-                        ));
-                        continue;
-                    }
-                    let idx = enst_pos - 1;
-                    let mut mutated = slice_py(&seq, 0, idx);
-                    mutated.extend_from_slice(&slice_py(&seq, idx + del_len, seq.len() as i64));
-                    seq_mut = mutated;
-                }
-            } else if row.vartype == "INS" {
-                let part0 = cdna_pos.split('_').next().unwrap_or("");
-                let mut enst_pos = match digit_runs(part0).first() {
-                    Some(v) => *v,
-                    None => {
-                        logging::warning(&format!(
-                            "incorrect ins/dup format or record {} {}",
+                            "SNP position string missing '>' (line {}): {}",
                             row.idx, row.pos
                         ));
                         continue;
                     }
-                };
-                let ins_dna = if row.pos.contains("ins") {
-                    row.pos.split("ins").nth(1).unwrap_or("").to_string()
-                } else if row.pos.contains("dup") {
-                    let ins = row.pos.split("dup").nth(1).unwrap_or("").to_string();
-                    if ins.len() > 1 {
-                        let parts: Vec<&str> = cdna_pos.split('_').collect();
-                        if let Some(v) = parts.get(1).and_then(|p| digit_runs(p).first().copied()) {
-                            enst_pos = v;
-                        }
+                    let arrow = row.pos.find('>').unwrap();
+                    let bytes = row.pos.as_bytes();
+                    if arrow == 0 || arrow + 1 >= bytes.len() {
+                        continue;
                     }
-                    ins
-                } else {
-                    logging::warning(&format!("unexpected insertion format at line {}", row.idx));
-                    continue;
-                };
-                let idx = enst_pos;
-                let mut mutated = slice_py(&seq, 0, idx);
-                mutated.extend_from_slice(ins_dna.as_bytes());
-                mutated.extend_from_slice(&slice_py(&seq, idx, seq.len() as i64));
-                seq_mut = mutated;
-            }
-        } else if let Some(db) = &gff_db {
-            let (Some(var_chrom), Some(var_start), Some(raw_ref), Some(raw_alt)) = (
-                row.var_chrom.as_ref(),
-                row.var_start,
-                row.ref_allele.as_ref(),
-                row.alt_allele.as_ref(),
-            ) else {
-                logging::warning(&format!(
-                    "Coordinate columns absent — cannot apply coordinate fallback at line {}",
-                    row.idx
-                ));
-                continue;
-            };
-            let ref_allele = if raw_ref == "-" {
-                Vec::new()
-            } else {
-                raw_ref.as_bytes().to_vec()
-            };
-            let alt_allele = if raw_alt == "-" {
-                Vec::new()
-            } else {
-                raw_alt.as_bytes().to_vec()
-            };
-            let maf_chrom_raw = strip_chr_set(var_chrom);
-            let maf_chrom_norm = maf_chrom_alias(maf_chrom_raw);
-
-            let candidates = gene_name_candidates
-                .clone()
-                .unwrap_or_else(|| vec![enst.clone()]);
-            type Resolved = (String, Vec<i64>, Vec<u8>, Vec<u8>);
-            let mut resolved: Option<Resolved> = None;
-            for cand in &candidates {
-                let cand_entry = if gene_name_candidates.is_some() {
-                    seq_dic.get(cand).cloned()
-                } else {
-                    entry.clone()
-                };
-                let Some(cand_entry) = cand_entry else {
-                    continue;
-                };
-                let (feat_chrom, feat_strand, features_info) =
-                    if let Some(cached) = gff_cache.get(cand) {
-                        cached.clone()
-                    } else {
-                        let value = load_gff_features(db, cand);
-                        gff_cache.insert(cand.clone(), value.clone());
-                        value
-                    };
-                let Some(feat_chrom) = feat_chrom else {
-                    continue;
-                };
-                let gff_chrom_norm =
-                    strip_chr_set(&ncbi_accession_to_chrom(&feat_chrom)).to_string();
-                if gff_chrom_norm != maf_chrom_norm {
-                    if gene_name_candidates.is_none() {
+                    let ref_dna = bytes[arrow - 1] as char;
+                    let mut_dna = bytes[arrow + 1] as char;
+                    if !matches!(mut_dna, 'A' | 'T' | 'C' | 'G') {
                         logging::warning(&format!(
-                            "Chromosome mismatch for {}: GFF={} MAF={}",
-                            cand, feat_chrom, var_chrom
+                            "{} is not a nucleotide base {}",
+                            mut_dna, row.pos
+                        ));
+                        continue;
+                    }
+                    let idx = enst_pos - 1;
+                    if idx >= 0 && (idx as usize) < seq.len() && seq[idx as usize] == ref_dna as u8
+                    {
+                        let mut mutated = slice_py(&seq, 0, idx);
+                        mutated.push(mut_dna as u8);
+                        mutated.extend_from_slice(&slice_py(&seq, idx + 1, seq.len() as i64));
+                        seq_mut = mutated;
+                    } else if idx >= 0 && (idx as usize) < seq.len() {
+                        logging::warning(&format!(
+                            "incorrect substitution, unmatched nucleotide {} {}",
+                            row.pos, enst
                         ));
                     }
-                    continue;
+                } else if row.vartype == "DEL" {
+                    let part0 = cdna_pos.split('_').next().unwrap_or("");
+                    let enst_pos = match digit_runs(part0).first() {
+                        Some(v) => *v,
+                        None => {
+                            logging::warning(&format!(
+                                "incorrect del format or record {} {}",
+                                row.idx, row.pos
+                            ));
+                            continue;
+                        }
+                    };
+                    let del_dna = row.pos.split("del").nth(1).unwrap_or("");
+                    if !del_dna.is_empty() {
+                        let idx = enst_pos - 1;
+                        if idx >= 0 && (idx as usize) < seq.len() {
+                            let end = (idx as usize + del_dna.len()).min(seq.len());
+                            if &seq[idx as usize..end] == del_dna.as_bytes() {
+                                let mut mutated = slice_py(&seq, 0, idx);
+                                mutated.extend_from_slice(&slice_py(
+                                    &seq,
+                                    idx + del_dna.len() as i64,
+                                    seq.len() as i64,
+                                ));
+                                seq_mut = mutated;
+                            } else {
+                                logging::warning(&format!(
+                                    "incorrect deletion, unmatched nucleotide {}",
+                                    row.pos
+                                ));
+                            }
+                        }
+                    } else {
+                        let parts: Vec<&str> = cdna_pos.split('_').collect();
+                        let mut del_len = 1i64;
+                        if parts.len() >= 2 {
+                            match digit_runs(parts[1]).first() {
+                                Some(end_pos) => del_len = *end_pos - enst_pos + 1,
+                                None => continue,
+                            }
+                        }
+                        if del_len <= 0 || enst_pos - 1 + del_len > seq.len() as i64 {
+                            logging::warning(&format!(
+                                "deletion out of range for {} (len={})",
+                                row.pos, del_len
+                            ));
+                            continue;
+                        }
+                        let idx = enst_pos - 1;
+                        let mut mutated = slice_py(&seq, 0, idx);
+                        mutated.extend_from_slice(&slice_py(&seq, idx + del_len, seq.len() as i64));
+                        seq_mut = mutated;
+                    }
+                } else if row.vartype == "INS" {
+                    let part0 = cdna_pos.split('_').next().unwrap_or("");
+                    let mut enst_pos = match digit_runs(part0).first() {
+                        Some(v) => *v,
+                        None => {
+                            logging::warning(&format!(
+                                "incorrect ins/dup format or record {} {}",
+                                row.idx, row.pos
+                            ));
+                            continue;
+                        }
+                    };
+                    let ins_dna = if row.pos.contains("ins") {
+                        row.pos.split("ins").nth(1).unwrap_or("").to_string()
+                    } else if row.pos.contains("dup") {
+                        let ins = row.pos.split("dup").nth(1).unwrap_or("").to_string();
+                        if ins.len() > 1 {
+                            let parts: Vec<&str> = cdna_pos.split('_').collect();
+                            if let Some(v) =
+                                parts.get(1).and_then(|p| digit_runs(p).first().copied())
+                            {
+                                enst_pos = v;
+                            }
+                        }
+                        ins
+                    } else {
+                        logging::warning(&format!(
+                            "unexpected insertion format at line {}",
+                            row.idx
+                        ));
+                        continue;
+                    };
+                    let idx = enst_pos;
+                    let mut mutated = slice_py(&seq, 0, idx);
+                    mutated.extend_from_slice(ins_dna.as_bytes());
+                    mutated.extend_from_slice(&slice_py(&seq, idx, seq.len() as i64));
+                    seq_mut = mutated;
                 }
-                let Some(feat_strand) = feat_strand else {
+            } else if let Some(index) = &gff_index {
+                let (Some(var_chrom), Some(var_start), Some(raw_ref), Some(raw_alt)) = (
+                    row.var_chrom.as_ref(),
+                    row.var_start,
+                    row.ref_allele.as_ref(),
+                    row.alt_allele.as_ref(),
+                ) else {
+                    logging::warning(&format!(
+                        "Coordinate columns absent — cannot apply coordinate fallback at line {}",
+                        row.idx
+                    ));
                     continue;
                 };
-                let cand_cds = cand_entry.cds.clone();
-                let (coding_ref, coding_alt) = pgatk_core::variant::get_altseq(
-                    &cand_entry.seq,
-                    &ref_allele,
-                    &alt_allele,
-                    var_start,
-                    &feat_strand,
-                    &features_info,
-                    &cand_cds,
-                );
-                if coding_alt.is_empty() {
+                let ref_allele = if raw_ref == "-" {
+                    Vec::new()
+                } else {
+                    raw_ref.as_bytes().to_vec()
+                };
+                let alt_allele = if raw_alt == "-" {
+                    Vec::new()
+                } else {
+                    raw_alt.as_bytes().to_vec()
+                };
+                let maf_chrom_raw = strip_chr_set(var_chrom);
+                let maf_chrom_norm = maf_chrom_alias(maf_chrom_raw);
+
+                let candidates = gene_name_candidates
+                    .clone()
+                    .unwrap_or_else(|| vec![enst.clone()]);
+                type Resolved = (String, Vec<i64>, Vec<u8>, Vec<u8>);
+                let mut resolved: Option<Resolved> = None;
+                for cand in &candidates {
+                    let cand_entry = if gene_name_candidates.is_some() {
+                        seq_dic.get(cand).cloned()
+                    } else {
+                        entry.clone()
+                    };
+                    let Some(cand_entry) = cand_entry else {
+                        continue;
+                    };
+                    let (feat_chrom, feat_strand, features_info) = load_gff_features(index, cand);
+                    let Some(feat_chrom) = feat_chrom else {
+                        continue;
+                    };
+                    let gff_chrom_norm =
+                        strip_chr_set(&ncbi_accession_to_chrom(&feat_chrom)).to_string();
+                    if gff_chrom_norm != maf_chrom_norm {
+                        if gene_name_candidates.is_none() {
+                            logging::warning(&format!(
+                                "Chromosome mismatch for {}: GFF={} MAF={}",
+                                cand, feat_chrom, var_chrom
+                            ));
+                        }
+                        continue;
+                    }
+                    let Some(feat_strand) = feat_strand else {
+                        continue;
+                    };
+                    let cand_cds = cand_entry.cds.clone();
+                    let (coding_ref, coding_alt) = pgatk_core::variant::get_altseq(
+                        &cand_entry.seq,
+                        &ref_allele,
+                        &alt_allele,
+                        var_start,
+                        &feat_strand,
+                        &features_info,
+                        &cand_cds,
+                    );
+                    if coding_alt.is_empty() {
+                        continue;
+                    }
+                    resolved = Some((cand.clone(), cand_cds, coding_ref, coding_alt));
+                    break;
+                }
+                let Some((cand, cand_cds, coding_ref, coding_alt)) = resolved else {
+                    continue;
+                };
+                enst = cand;
+                cds_info = cand_cds;
+                seq = coding_ref;
+                seq_mut = coding_alt;
+            } else {
+                logging::debug(&format!(
+                    "Skipping {} {} (line {}): no HGVSc and no GFF annotation file",
+                    enst, row.aa_mut, row.idx
+                ));
+                continue;
+            }
+
+            if seq_mut.is_empty() {
+                continue;
+            }
+
+            let num_orfs = if cds_info.is_empty() { 3 } else { 1 };
+            let (ref_orfs, alt_orfs) =
+                pgatk_core::variant::get_orfs_vcf(&seq, &seq_mut, translation_table, num_orfs)?;
+            for (frame_idx, prot) in alt_orfs.iter().enumerate() {
+                if prot.len() <= 6 {
                     continue;
                 }
-                resolved = Some((cand.clone(), cand_cds, coding_ref, coding_alt));
-                break;
-            }
-            let Some((cand, cand_cds, coding_ref, coding_alt)) = resolved else {
-                continue;
-            };
-            enst = cand;
-            cds_info = cand_cds;
-            seq = coding_ref;
-            seq_mut = coding_alt;
-        } else {
-            logging::debug(&format!(
-                "Skipping {} {} (line {}): no HGVSc and no GFF annotation file",
-                enst, row.aa_mut, row.idx
-            ));
-            continue;
-        }
-
-        if seq_mut.is_empty() {
-            continue;
-        }
-
-        let num_orfs = if cds_info.is_empty() { 3 } else { 1 };
-        let (ref_orfs, alt_orfs) =
-            pgatk_core::variant::get_orfs_vcf(&seq, &seq_mut, translation_table, num_orfs)?;
-        for (frame_idx, prot) in alt_orfs.iter().enumerate() {
-            if prot.len() <= 6 {
-                continue;
-            }
-            let suffix = if num_orfs > 1 {
-                format!("_RF{}", frame_idx + 1)
-            } else {
-                String::new()
-            };
-            let header = format!(
-                "cbiomut:{}:{}:{}:{}{}",
-                enst, row.gene, row.aa_mut, row.varclass, suffix
-            );
-            results.push(CbioResult {
-                header,
-                prot: prot.clone(),
-                group: row.group.clone(),
-                ref_prot: ref_orfs[frame_idx].clone(),
-                protein_id: if num_orfs > 1 {
-                    format!("{enst}_RF{}", frame_idx + 1)
+                let suffix = if num_orfs > 1 {
+                    format!("_RF{}", frame_idx + 1)
                 } else {
-                    enst.clone()
-                },
-                transcript: enst.clone(),
-                gene: row.gene.clone(),
-                aa_mut: row.aa_mut.clone(),
-                varclass: row.varclass.clone(),
-                chrom: row.var_chrom.clone(),
-                pos: row.var_start.map(|v| v as u64),
-                ref_allele: row.ref_allele.clone(),
-                alt_allele: row.alt_allele.clone(),
-            });
+                    String::new()
+                };
+                let header = format!(
+                    "cbiomut:{}:{}:{}:{}{}",
+                    enst, row.gene, row.aa_mut, row.varclass, suffix
+                );
+                chunk_results.push(CbioResult {
+                    header,
+                    prot: prot.clone(),
+                    group: row.group.clone(),
+                    ref_prot: ref_orfs[frame_idx].clone(),
+                    protein_id: if num_orfs > 1 {
+                        format!("{enst}_RF{}", frame_idx + 1)
+                    } else {
+                        enst.clone()
+                    },
+                    transcript: enst.clone(),
+                    gene: row.gene.clone(),
+                    aa_mut: row.aa_mut.clone(),
+                    varclass: row.varclass.clone(),
+                    chrom: row.var_chrom.clone(),
+                    pos: row.var_start.map(|v| v as u64),
+                    ref_allele: row.ref_allele.clone(),
+                    alt_allele: row.alt_allele.clone(),
+                });
+            }
         }
-    }
+        Ok(chunk_results)
+    };
+
+    let chunks: Vec<&[MafRow]> = rows.chunks(256).collect();
+    let per_chunk: Vec<Vec<CbioResult>> = match args.workers {
+        n if n > 1 => rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build()?
+            .install(|| {
+                chunks
+                    .par_iter()
+                    .map(|chunk| translate_chunk(chunk))
+                    .collect::<Result<Vec<_>>>()
+            })?,
+        _ => chunks
+            .iter()
+            .map(|chunk| translate_chunk(chunk))
+            .collect::<Result<Vec<_>>>()?,
+    };
+    let results: Vec<CbioResult> = per_chunk.into_iter().flatten().collect();
 
     // Phase 3: write.
     let mut main_order: Vec<String> = Vec::new();
