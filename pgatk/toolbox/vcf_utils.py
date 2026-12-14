@@ -151,6 +151,19 @@ def get_altseq(
             # into an intron, the intronic bases are absent from the
             # transcript and must not be counted.
             var_end_genomic = var_pos + len(ref_allele) - 1
+            # A variant that runs past the 5' end of a 5'-incomplete CDS also
+            # removes bases upstream of the transcript model.  How many of
+            # them are coding is unknown, so the reading frame of what is left
+            # cannot be determined; skip instead of emitting a guess.  Only
+            # the minus strand gets here: on the plus strand such a variant
+            # starts upstream of the first CDS and never matches a feature.
+            if phase and strand == '-' and var_end_genomic > max(f[1] for f in features_info):
+                logger.debug(
+                    "Variant at %d-%d extends past the 5' end of a 5'-incomplete "
+                    "CDS (phase %d); reading frame unknown, skipping",
+                    var_pos, var_end_genomic, phase,
+                )
+                return ref_seq[::-1][phase:], ""
             exonic_ref_len = min(var_end_genomic, feature[1]) - var_pos + 1
             c = max(exonic_ref_len, 0)
             # Clip the ALT allele by the same number of trailing bases that

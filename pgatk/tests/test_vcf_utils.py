@@ -223,6 +223,23 @@ class TestGetAltseqFivePrimeIncompleteCDS:
         assert str(alt) == "AAATAA"
         assert str(alt.translate()) == "K*"
 
+    def test_minus_strand_deletion_past_five_prime_end_is_skipped(self):
+        # REF=ACGTT at 202 deletes genomic 203-206: the partial codon (203-204)
+        # and two bases upstream of the transcript model.  The frame of the
+        # remaining CDS is unknown, so no alternate sequence is produced.
+        features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 204, 'CDS', '2']]
+        ref, alt = get_altseq(
+            self.TRANSCRIPT, Seq("ACGTT"), Seq("A"), 202, '-', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
+        assert str(alt) == ""
+
+    def test_minus_strand_deletion_past_five_prime_end_complete_cds_unchanged(self):
+        # Same deletion shape on a complete CDS (frame 0) is not skipped.
+        transcript = Seq("TGGAAATAA")
+        features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 202, 'CDS', '0']]
+        _ref, alt = get_altseq(transcript, Seq("ACATT"), Seq("A"), 200, '-', features, [1, 9])
+        assert str(alt) != ""
+
     def test_frame_zero_unchanged(self):
         transcript = Seq("TGGAAATAA")
         features = [[100, 102, 'CDS', '0'], [200, 202, 'CDS', '0'], [203, 205, 'stop_codon', '0']]
