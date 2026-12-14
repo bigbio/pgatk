@@ -787,14 +787,12 @@ impl TranscriptIndex {
 }
 
 fn get_key(header: &str) -> String {
-    header
-        .split('|')
-        .next()
-        .unwrap_or("")
-        .split(' ')
-        .next()
-        .unwrap_or("")
-        .to_string()
+    let first = header.split_whitespace().next().unwrap_or("");
+    if first.contains('|') {
+        first.split('|').nth(1).unwrap_or(first).to_string()
+    } else {
+        first.to_string()
+    }
 }
 
 /// Python `str.lstrip("chr")`: remove any leading characters in {'c','h','r'}.

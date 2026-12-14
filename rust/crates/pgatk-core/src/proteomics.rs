@@ -1,6 +1,7 @@
 //! Cleavage and decoy helpers shared by `generate-decoy`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use fancy_regex::Regex;
 use indexmap::IndexSet;
@@ -55,8 +56,6 @@ pub fn cleave(
 ) -> Result<IndexSet<String>> {
     let (rule, _) = enzyme(enzyme_name)
         .ok_or_else(|| PgatkError::Message(format!("unsupported enzyme: {enzyme_name}")))?;
-    let re = Regex::new(rule)
-        .map_err(|e| PgatkError::Message(format!("invalid cleavage rule {rule}: {e}")))?;
 
     let ml = missed_cleavages + 2;
     let mut cleavage_sites: VecDeque<Option<usize>> = VecDeque::with_capacity(ml);
@@ -65,17 +64,24 @@ pub fn cleave(
     let max_length = sequence.len();
     let mut out = IndexSet::new();
 
-    let mut ends: Vec<Option<usize>> = Vec::new();
-    for m in re.find_iter(sequence) {
-        match m {
-            Ok(m) => ends.push(Some(m.end())),
-            Err(e) => {
-                return Err(PgatkError::Message(format!(
-                    "regex error while cleaving: {e}"
-                )))
+    let mut ends: Vec<Option<usize>> = match fast_cleavage_sites(sequence, enzyme_name) {
+        Some(sites) => sites.into_iter().map(Some).collect(),
+        None => {
+            let re = cached_regex(rule)?;
+            let mut ends = Vec::new();
+            for m in re.find_iter(sequence) {
+                match m {
+                    Ok(m) => ends.push(Some(m.end())),
+                    Err(e) => {
+                        return Err(PgatkError::Message(format!(
+                            "regex error while cleaving: {e}"
+                        )))
+                    }
+                }
             }
+            ends
         }
-    }
+    };
     ends.push(None);
 
     for end in ends {
@@ -97,6 +103,49 @@ pub fn cleave(
         }
     }
     Ok(out)
+}
+
+fn cached_regex(rule: &'static str) -> Result<Arc<Regex>> {
+    static CACHE: OnceLock<Mutex<HashMap<&'static str, Arc<Regex>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(re) = cache.lock().expect("cleavage regex cache").get(rule) {
+        return Ok(Arc::clone(re));
+    }
+    let re = Arc::new(
+        Regex::new(rule)
+            .map_err(|e| PgatkError::Message(format!("invalid cleavage rule {rule}: {e}")))?,
+    );
+    cache
+        .lock()
+        .expect("cleavage regex cache")
+        .insert(rule, Arc::clone(&re));
+    Ok(re)
+}
+
+/// Cleavage sites of the common enzymes without the regex VM. `X` behaves as a
+/// cleavage residue, as in pyteomics; `block_p` is the `(?!P)` lookahead.
+fn fast_cleavage_sites(sequence: &str, enzyme_name: &str) -> Option<Vec<usize>> {
+    let (residues, block_p) = match enzyme_name {
+        "Trypsin" => ("KRX", true),
+        "Trypsin/P" => ("KRX", false),
+        "Arg-C" => ("RX", true),
+        "Arg-C/P" => ("RX", false),
+        "Lys-C" => ("KX", true),
+        "Lys-C/P" => ("KX", false),
+        "Chymotrypsin" => ("FYWLJX", true),
+        "Chymotrypsin/P" => ("FYWLJX", false),
+        _ => return None,
+    };
+    let bytes = sequence.as_bytes();
+    let mut sites = Vec::new();
+    for (i, &residue) in bytes.iter().enumerate() {
+        if residues.as_bytes().contains(&residue)
+            && (!block_p || bytes.get(i + 1) != Some(&b'P'))
+        {
+            sites.push(i + 1);
+        }
+    }
+    Some(sites)
 }
 
 /// Port of `ProteinDBDecoyService.revswitch`.

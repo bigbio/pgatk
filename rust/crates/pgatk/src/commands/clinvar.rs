@@ -110,14 +110,13 @@ impl ChromosomeMapper {
 }
 
 fn fasta_key(header: &str) -> String {
-    let first = header
-        .split('|')
-        .next()
-        .unwrap_or("")
-        .split(' ')
-        .next()
-        .unwrap_or("");
-    first.strip_prefix("rna-").unwrap_or(first).to_string()
+    let first = header.split_whitespace().next().unwrap_or("");
+    let key = if first.contains('|') {
+        first.split('|').nth(1).unwrap_or(first)
+    } else {
+        first
+    };
+    key.strip_prefix("rna-").unwrap_or(key).to_string()
 }
 
 struct FastaKeyDb {

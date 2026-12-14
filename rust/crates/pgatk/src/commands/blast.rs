@@ -1,14 +1,13 @@
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::rc::Rc;
 
 use aho_corasick::AhoCorasick;
 use anyhow::{Context, Result};
 use indexmap::IndexMap;
 use pgatk_core::fasta::read_fasta;
+use rayon::prelude::*;
 
 use crate::cli::BlastGetPositionArgs;
 
@@ -124,14 +123,18 @@ fn write_table(path: &Path, table: &Table, delimiter: u8) -> Result<()> {
     Ok(())
 }
 
-fn get_details(fasta: &[u8], peptide: &[u8]) -> Vec<String> {
-    let mut res = Vec::new();
-    for (i, (&a, &b)) in fasta.iter().zip(peptide.iter()).enumerate() {
+/// The single mismatch of a window, or `None` when it has zero or two or more.
+fn window_mismatch(window: &[u8], peptide: &[u8]) -> Option<(usize, u8, u8)> {
+    let mut found = None;
+    for (i, (&a, &b)) in window.iter().zip(peptide.iter()).enumerate() {
         if a != b {
-            res.push(format!("{}|{}>{}", i + 1, a as char, b as char));
+            if found.is_some() {
+                return None;
+            }
+            found = Some((i, a, b));
         }
     }
-    res
+    found
 }
 
 fn peptide_blast_protein(fasta: &[u8], peptide: &[u8]) -> Option<String> {
@@ -140,10 +143,8 @@ fn peptide_blast_protein(fasta: &[u8], peptide: &[u8]) -> Option<String> {
         return None;
     }
     for i in 0..=(fasta.len() - length) {
-        let window = &fasta[i..i + length];
-        let details = get_details(window, peptide);
-        if details.len() == 1 {
-            return Some(details.into_iter().next().unwrap());
+        if let Some((position, from, to)) = window_mismatch(&fasta[i..i + length], peptide) {
+            return Some(format!("{}|{}>{}", position + 1, from as char, to as char));
         }
     }
     None
@@ -166,12 +167,11 @@ pub fn run(args: BlastGetPositionArgs) -> Result<()> {
         .context("input PSM table has no 'usi' column")?;
 
     // Reference index: sequence -> set of accessions.
-    let mut fasta_ids: IndexMap<Vec<u8>, Rc<RefCell<HashSet<String>>>> = IndexMap::new();
+    let mut fasta_ids: IndexMap<Vec<u8>, HashSet<String>> = IndexMap::new();
     for record in read_fasta(Path::new(&args.input_reference_database))? {
         fasta_ids
             .entry(record.sequence.clone())
-            .or_insert_with(|| Rc::new(RefCell::new(HashSet::new())))
-            .borrow_mut()
+            .or_default()
             .insert(record.id);
     }
 
@@ -233,10 +233,24 @@ pub fn run(args: BlastGetPositionArgs) -> Result<()> {
         }
     }
 
-    let mut blast_dict: HashMap<String, BlastResult> = HashMap::new();
-    for seq in &unique_waiting {
-        blast_dict.insert(seq.clone(), blast_set(&fasta_ids, seq.as_bytes()));
-    }
+    let threads = args
+        .number_of_processes
+        .as_deref()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0);
+    let work = || {
+        unique_waiting
+            .par_iter()
+            .map(|seq| (seq.clone(), blast_set(&fasta_ids, seq.as_bytes())))
+            .collect::<HashMap<_, _>>()
+    };
+    let blast_dict = match threads {
+        Some(n) => rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build()?
+            .install(work),
+        None => work(),
+    };
 
     let mut non_filter: Vec<Vec<String>> = Vec::new();
     let mut find_pos: Vec<Vec<String>> = Vec::new();
@@ -318,19 +332,14 @@ enum BlastResult {
     Positions(Vec<(String, String, String)>),
 }
 
-fn blast_set(
-    fasta_ids: &IndexMap<Vec<u8>, Rc<RefCell<HashSet<String>>>>,
-    peptide: &[u8],
-) -> BlastResult {
-    let mut positions: IndexMap<String, Rc<RefCell<HashSet<String>>>> = IndexMap::new();
+fn blast_set(fasta_ids: &IndexMap<Vec<u8>, HashSet<String>>, peptide: &[u8]) -> BlastResult {
+    let mut positions: IndexMap<String, HashSet<String>> = IndexMap::new();
     for (fasta_seq, ids) in fasta_ids {
         if let Some(mismatch) = peptide_blast_protein(fasta_seq, peptide) {
-            if let Some(existing) = positions.get(&mismatch) {
-                existing.borrow_mut().extend(ids.borrow().iter().cloned());
-            } else {
-                // Python aliases the live set; Rc preserves that behaviour.
-                positions.insert(mismatch, Rc::clone(ids));
-            }
+            positions
+                .entry(mismatch)
+                .or_default()
+                .extend(ids.iter().cloned());
         }
     }
     if positions.is_empty() {
@@ -339,7 +348,7 @@ fn blast_set(
     let mut out = Vec::new();
     for (key, ids) in positions {
         let mut parts: Vec<String> = key.split('|').map(str::to_string).collect();
-        let mut ids: Vec<String> = ids.borrow().iter().cloned().collect();
+        let mut ids: Vec<String> = ids.into_iter().collect();
         ids.sort();
         parts.push(ids.join(","));
         if parts.len() >= 3 {
