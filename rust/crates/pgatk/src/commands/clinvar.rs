@@ -844,3 +844,40 @@ pub fn run(args: ClinvarToProteindbArgs) -> Result<()> {
     ));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn overlap_sweep_keeps_features_for_long_deletions() {
+        let dir = tempfile::tempdir().unwrap();
+        let gtf = dir.path().join("x.gtf");
+        std::fs::write(
+            &gtf,
+            "chr1\tsrc\tCDS\t100\t152\t.\t+\t0\tgene_id \"G1\"; transcript_id \"Tshort\";\n\
+             chr1\tsrc\tCDS\t100\t200\t.\t+\t0\tgene_id \"G2\"; transcript_id \"Tlong\";\n",
+        )
+        .unwrap();
+        let assembly = dir.path().join("assembly.txt");
+        std::fs::write(&assembly, "1\tx\tx\tx\tx\tx\tchr1\tx\tx\tchr1\n").unwrap();
+        let mapper = ChromosomeMapper::from_assembly_report(&assembly).unwrap();
+        let vcf = dir.path().join("x.vcf");
+        let mut file = std::fs::File::create(&vcf).unwrap();
+        writeln!(
+            file,
+            "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+             1\t155\t.\tA\tG\t.\t.\t.\n\
+             1\t150\t.\tAAAAAAAAAA\tA\t.\t.\t."
+        )
+        .unwrap();
+
+        let map = build_overlap_map(&vcf, &gtf, &mapper, Some(1)).unwrap();
+        let deletion = map.get("1:150:AAAAAAAAAA:A").unwrap();
+        assert!(deletion.iter().any(|t| t == "Tshort"));
+        assert!(deletion.iter().any(|t| t == "Tlong"));
+        let snp = map.get("1:155:A:G").unwrap();
+        assert_eq!(snp, &vec!["Tlong".to_string()]);
+    }
+}
