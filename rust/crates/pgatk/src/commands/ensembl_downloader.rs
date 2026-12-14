@@ -129,7 +129,7 @@ impl<'a> Downloader<'a> {
             }
             return Some(path);
         }
-        download_file(url, &path, file)
+        download_file(url, &path, file, false)
     }
 
     fn pep(&mut self, species: &mut Species, grch37: bool) -> Vec<Option<String>> {

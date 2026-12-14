@@ -88,9 +88,9 @@ sites.parquet         reserved for annotated PTM sites
 metadata.json         schema version, reference md5, settings
 ```
 
-Alteration IDs are content-derived (`protein md5 + start + end + ref + alt`),
-so independent runs merge by union. `export-fasta` reconstructs today's flat
-FASTA from the graph:
+Alteration IDs are content-derived (`protein_id + sequence md5 + start + end +
+ref + alt`), so independent runs merge by union and identical backbones stay
+separate. `export-fasta` reconstructs today's flat FASTA from the graph:
 
 ```bash
 pgatk vcf-to-proteindb ... --graph-out graph --output_proteindb out.fa

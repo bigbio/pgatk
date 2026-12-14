@@ -35,7 +35,7 @@ pub fn run(args: GencodeDownloaderArgs) -> Result<()> {
             continue;
         }
         logging::info(&format!("Downloading {url} -> {}", local.display()));
-        if let Some(result) = download_file(&url, &local.to_string_lossy(), name) {
+        if let Some(result) = download_file(&url, &local.to_string_lossy(), name, args.force) {
             downloaded.push(PathBuf::from(result));
         } else {
             logging::error(&format!("Failed to download: {url}"));

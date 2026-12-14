@@ -268,7 +268,14 @@ fn parse_record(line: &str, strip: bool) -> Option<VcfRecord> {
         return None;
     }
     let pos = parts[1].trim().parse::<i64>().ok()?;
-    let info = parts[7].trim_end_matches('\n').to_string();
+    // splitn(8) leaves FORMAT and the sample columns attached to INFO; keep only
+    // column 8 and drop the line terminator (including CRLF).
+    let info = parts[7]
+        .split('\t')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(['\r', '\n'])
+        .to_string();
     Some(VcfRecord {
         chrom: parts[0].to_string(),
         pos,
@@ -317,6 +324,13 @@ mod tests {
         assert_eq!(recs.len(), 1);
         assert_eq!(recs[0].pos, 100);
         assert_eq!(recs[0].info, "CSQ=A|missense_variant");
+    }
+
+    #[test]
+    fn info_stops_at_the_format_column() {
+        let line = "1\t100\trs1\tA\tT\t.\tPASS\tAF=0.25\tGT:PS\t0|1:100\r\n";
+        let rec = parse_record(line, false).unwrap();
+        assert_eq!(rec.info, "AF=0.25");
     }
 
     #[test]

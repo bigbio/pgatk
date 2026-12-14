@@ -29,7 +29,7 @@ def test_graph_builder_roundtrip(tmp_path):
     graph = tmp_path / "graph"
     builder.write(str(graph), settings_json='{"command": "test"}')
 
-    info = pg.graph_info(str(graph))
+    info = pg.graph_info(str(graph), 2)
     assert info["proteins"] == 1
     assert info["alterations"] == 2
     assert info["carriers"] == 2

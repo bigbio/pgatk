@@ -160,10 +160,10 @@ fn download_file(api_url: &str, local_file: &str, token: &str) -> Result<()> {
         );
     }
     let text = response.into_string()?;
+    let preview: String = text.chars().take(200).collect();
     let payload: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
         anyhow!(
-            "COSMIC API returned 200 but the body is not a JSON object with a 'url' key (got: {:?}): {e}",
-            &text[..text.len().min(200)]
+            "COSMIC API returned 200 but the body is not a JSON object with a 'url' key (got: {preview:?}): {e}"
         )
     })?;
     let download_url = payload
@@ -171,7 +171,11 @@ fn download_file(api_url: &str, local_file: &str, token: &str) -> Result<()> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("COSMIC API response has no 'url' key"))?;
 
-    let response = agent
+    // The S3 archive can be many GB; do not reuse the JSON call's 30 s timeout.
+    let s3_agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(30))
+        .build();
+    let response = s3_agent
         .get(download_url)
         .call()
         .map_err(|e| anyhow!("COSMIC S3 download failed: {e}"))?;
@@ -184,7 +188,8 @@ fn download_file(api_url: &str, local_file: &str, token: &str) -> Result<()> {
         );
     }
     let mut reader = response.into_reader();
-    let mut out = File::create(local_file)?;
+    let part = format!("{local_file}.part");
+    let mut out = File::create(&part)?;
     let mut buf = vec![0u8; 1024 * 1024];
     loop {
         let n = reader.read(&mut buf)?;
@@ -194,6 +199,8 @@ fn download_file(api_url: &str, local_file: &str, token: &str) -> Result<()> {
         out.write_all(&buf[..n])?;
     }
     out.flush()?;
+    drop(out);
+    std::fs::rename(&part, local_file)?;
 
     if local_file.ends_with(".tar") {
         let extract_dir = Path::new(local_file)

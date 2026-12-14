@@ -4,7 +4,7 @@ use std::io::{BufRead, BufWriter, Write};
 use std::path::Path;
 
 use anyhow::{anyhow, Result};
-use pgatk_core::fasta::FastaDb;
+use pgatk_core::fasta::{open_text, FastaDb};
 use pgatk_core::logging;
 use regex::Regex;
 
@@ -92,15 +92,14 @@ fn get_pep_cor(exons: &[Exon], n1: i64, n2: i64) -> (String, String, i64, i64, u
 
 fn parse_gtf(path: &Path) -> Result<HashMap<String, Vec<Exon>>> {
     let mut dic: HashMap<String, Vec<Exon>> = HashMap::new();
-    let file = File::open(path)?;
-    let reader = std::io::BufReader::new(file);
+    let reader = open_text(path)?;
     for line in reader.lines() {
         let line = line?;
         if line.trim().is_empty() || line.starts_with('#') {
             continue;
         }
         let row: Vec<&str> = line.trim().split('\t').collect();
-        if row.len() > 2 && row[2] == "CDS" {
+        if row.len() >= 9 && row[2] == "CDS" {
             let mut trans_id = String::new();
             for attri in row[8].split(';') {
                 if attri.contains("transcript_id") {
@@ -374,4 +373,25 @@ pub fn run(args: MapPeptide2GenomeArgs) -> Result<()> {
         "Total number of unmapped peptides: {non_mapped_pep}"
     ));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_gtf_lines_are_skipped_without_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.gtf");
+        std::fs::write(
+            &path,
+            "1\ts\tCDS\n\
+             1\ts\tCDS\t1\t9\n\
+             1\ts\tCDS\t1\t9\t.\t+\t0\tgene_id \"G\"; transcript_id \"T\";\n",
+        )
+        .unwrap();
+        let exons = parse_gtf(&path).unwrap();
+        assert_eq!(exons["T"][0].start, 1);
+        assert_eq!(exons["T"][0].end, 9);
+    }
 }

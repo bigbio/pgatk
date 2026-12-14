@@ -178,12 +178,12 @@ fn edit_kind(ref_aa: &str, alt_aa: &str) -> &'static str {
         "insertion"
     } else if alt_aa.is_empty() {
         "deletion"
+    } else if alt_aa.contains('*') && !ref_aa.contains('*') {
+        "stop_gained"
+    } else if ref_aa.contains('*') && !alt_aa.contains('*') {
+        "stop_lost"
     } else if ref_aa.len() == 1 && alt_aa.len() == 1 {
         "substitution"
-    } else if ref_aa.ends_with('*') && !alt_aa.ends_with('*') {
-        "stop_lost"
-    } else if alt_aa.ends_with('*') && !ref_aa.ends_with('*') {
-        "stop_gained"
     } else if ref_aa.len() != alt_aa.len() {
         "frameshift_or_inframe"
     } else {
@@ -237,8 +237,8 @@ impl GraphBuilder {
 
     /// Add one mutant protein as an alteration plus a source origin.
     ///
-    /// Returns the alteration id, or `None` when the mutant is identical to the
-    /// reference protein.
+    /// Returns the alteration id. A source record whose mutant equals the
+    /// reference is kept as an `identity` alteration and also returns `Some`.
     pub fn add_variant(
         &mut self,
         protein: ProteinRow,
@@ -1058,6 +1058,13 @@ mod tests {
         reader.export_fasta(&out).unwrap();
         let text = std::fs::read_to_string(out).unwrap();
         assert_eq!(text, ">var_1.10.A.C_P1\nMPEPTIDQK\n");
+    }
+
+    #[test]
+    fn single_aa_stops_are_classified_as_stop_edits() {
+        assert_eq!(edit_kind("Q", "*"), "stop_gained");
+        assert_eq!(edit_kind("*", "Q"), "stop_lost");
+        assert_eq!(edit_kind("Q", "R"), "substitution");
     }
 
     #[test]

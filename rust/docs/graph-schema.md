@@ -21,7 +21,7 @@ are stable across runs and cohorts.
 
 | column | type | nullable | meaning |
 |---|---|---|---|
-| `alteration_id` | UTF8 | no | `md5(protein_md5:start:end:ref_aa:alt_aa)` |
+| `alteration_id` | UTF8 | no | `md5(protein_id:sequence_md5:start:end:ref_aa:alt_aa)` |
 | `protein_id` | UTF8 | no | backbone |
 | `start` | UINT32 | no | 0-based inclusive start |
 | `end` | UINT32 | no | 0-based exclusive end |

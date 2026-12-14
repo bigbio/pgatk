@@ -73,7 +73,7 @@ pub fn run(args: GnomadVcfDownloaderArgs) -> Result<()> {
                 Some(local.to_string_lossy().into_owned())
             } else {
                 logging::info(&format!("Downloading {url} -> {}", local.display()));
-                download_file(url, &local.to_string_lossy(), name)
+                download_file(url, &local.to_string_lossy(), name, force)
             };
             if result.is_none() {
                 logging::error(&format!("Failed to download: {url}"));

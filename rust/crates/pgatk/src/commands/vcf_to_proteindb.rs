@@ -1,14 +1,16 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::Result;
 use pgatk_core::fasta::{open_text, read_fasta, FastaRecord};
 use pgatk_core::gff::{FeatureRegion, GffDb};
 use pgatk_core::logging;
 use pgatk_core::variant::{check_overlap, get_altseq, get_orfs_vcf, write_output};
-use pgatk_core::vcf::{parse_info, read_vcf, read_vcf_metadata, VcfReader, VcfSampleReader};
+use pgatk_core::vcf::{
+    parse_info, read_vcf, read_vcf_metadata, VcfReader, VcfRecord, VcfSampleReader,
+};
 use pgatk_graph::{
     CarrierRow, GraphBuilder, GraphMetadata, OriginDraft, ProteinRow, SampleRow, SCHEMA_VERSION,
 };
@@ -125,19 +127,19 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
     let transcripts = TranscriptIndex::from_path(Path::new(&args.input_fasta))?;
 
     let mut annotation_field_name = annotation_field_name;
-    let annotated_path;
-    let vcf_path = if annotation_field_name.is_empty() {
-        annotated_path = annotate_vcf(
+    let annotated_file;
+    let vcf_path: &Path = if annotation_field_name.is_empty() {
+        annotated_file = Some(annotate_vcf(
             Path::new(&args.vcf),
             Path::new(&args.gene_annotations_gtf),
             "transcript_id",
-        )?;
+        )?);
         annotation_field_name = "transcriptOverlaps".to_string();
-        annotated_path
+        annotated_file.as_ref().expect("annotated VCF").path()
     } else {
-        PathBuf::from(&args.vcf)
+        Path::new(&args.vcf)
     };
-    let metadata = read_vcf_metadata(&vcf_path)?;
+    let metadata = read_vcf_metadata(vcf_path)?;
     let (transcript_index, consequence_index, biotype_index) = if annotation_field_name
         == "transcriptOverlaps"
         && metadata
@@ -164,7 +166,7 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
     let mut seq_cache: HashMap<String, Option<(Vec<u8>, String)>> = HashMap::new();
     let mut transcript_id_mapping: Option<HashMap<String, String>> = None;
 
-    for record in VcfReader::open(&vcf_path)? {
+    for record in VcfReader::open(vcf_path)? {
         let record = record?;
         let mut trans = false;
         if record
@@ -510,7 +512,7 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
     out.flush()?;
 
     if let Some(builder) = graph.as_mut() {
-        add_carriers(builder, &vcf_path)?;
+        add_carriers(builder, vcf_path)?;
     }
 
     if let (Some(builder), Some(dir)) = (graph, graph_out) {
@@ -548,17 +550,23 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
 ///
 /// We only need the CDS overlaps: `annoate_vcf` filters bedtools output to
 /// `record_type_index == "CDS"` before recording transcript IDs.
-fn annotate_vcf(vcf_path: &Path, gtf_path: &Path, transcript_str: &str) -> Result<PathBuf> {
-    use std::io::Write as _;
+fn annotate_vcf(
+    vcf_path: &Path,
+    gtf_path: &Path,
+    transcript_str: &str,
+) -> Result<tempfile::NamedTempFile> {
+    use std::io::{BufRead, Write as _};
 
     let (_, records) = read_vcf(vcf_path)?;
-    let mut by_variant: HashMap<String, Vec<String>> = HashMap::new();
 
+    // CDS intervals grouped by chromosome, sorted by start; the sweep below then
+    // only touches the intervals that can overlap the current variant.
+    let mut cds_by_chrom: HashMap<String, Vec<(i64, i64, String)>> = HashMap::new();
     let mut reader = open_text(gtf_path)?;
     let mut line = String::new();
     loop {
         line.clear();
-        if std::io::BufRead::read_line(&mut reader, &mut line)? == 0 {
+        if reader.read_line(&mut line)? == 0 {
             break;
         }
         if line.trim().is_empty() || line.starts_with('#') {
@@ -582,48 +590,89 @@ fn annotate_vcf(vcf_path: &Path, gtf_path: &Path, transcript_str: &str) -> Resul
         if transcript_id.is_empty() {
             continue;
         }
-        for record in &records {
+        cds_by_chrom
+            .entry(fields[0].to_string())
+            .or_default()
+            .push((feature_start, feature_end, transcript_id));
+    }
+    for features in cds_by_chrom.values_mut() {
+        features.sort_unstable_by_key(|f| f.0);
+    }
+
+    let mut records_by_chrom: HashMap<&str, Vec<&VcfRecord>> = HashMap::new();
+    for record in &records {
+        records_by_chrom
+            .entry(record.chrom.as_str())
+            .or_default()
+            .push(record);
+    }
+
+    let mut by_variant: HashMap<String, Vec<String>> = HashMap::new();
+    for (chrom, mut chrom_records) in records_by_chrom {
+        let Some(features) = cds_by_chrom.get(chrom) else {
+            continue;
+        };
+        chrom_records.sort_unstable_by_key(|r| r.pos + r.ref_allele.len() as i64);
+        let mut next = 0usize;
+        let mut active: Vec<(i64, &str)> = Vec::new();
+        for record in chrom_records {
             let var_end = record.pos + record.ref_allele.len() as i64 - 1;
-            if feature_start <= var_end && record.pos <= feature_end {
-                let key = format!(
-                    "{}\t{}\t{}\t{}",
-                    record.chrom, record.pos, record.ref_allele, record.alt
-                );
-                let entry = by_variant.entry(key).or_default();
-                if !entry.iter().any(|t| t == &transcript_id) {
-                    entry.push(transcript_id.clone());
+            while next < features.len() && features[next].0 <= var_end {
+                active.push((features[next].1, features[next].2.as_str()));
+                next += 1;
+            }
+            active.retain(|(end, _)| *end >= record.pos);
+            if active.is_empty() {
+                continue;
+            }
+            let key = format!(
+                "{}\t{}\t{}\t{}",
+                record.chrom, record.pos, record.ref_allele, record.alt
+            );
+            let entry = by_variant.entry(key).or_default();
+            for (_, transcript_id) in &active {
+                if !entry.iter().any(|t| t == transcript_id) {
+                    entry.push((*transcript_id).to_string());
                 }
             }
         }
     }
 
-    let original = std::fs::read_to_string(vcf_path)?;
-    let stem = vcf_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "variants".to_string());
-    let out_path = std::env::current_dir()?.join(format!("{stem}_annotated.vcf"));
-    let mut out = std::fs::File::create(&out_path)?;
-    for line in original.lines() {
-        if line.starts_with('#') {
-            writeln!(out, "{line}")?;
-            continue;
+    let mut input = open_text(vcf_path)?;
+    let mut out = tempfile::Builder::new()
+        .prefix("pgatk-annotated-")
+        .suffix(".vcf")
+        .tempfile()?;
+    {
+        let mut writer = std::io::BufWriter::new(out.as_file_mut());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                break;
+            }
+            let text = line.trim_end_matches(['\n', '\r']);
+            if text.starts_with('#') {
+                writeln!(writer, "{text}")?;
+                continue;
+            }
+            let fields: Vec<&str> = text.split('\t').collect();
+            if fields.len() < 8 {
+                writeln!(writer, "{text}")?;
+                continue;
+            }
+            let key = format!("{}\t{}\t{}\t{}", fields[0], fields[1], fields[3], fields[4]);
+            if let Some(ids) = by_variant.get(&key) {
+                let mut fields: Vec<String> = fields.iter().map(|s| s.to_string()).collect();
+                fields[7] = format!("{};transcriptOverlaps={}", fields[7].trim(), ids.join(","));
+                writeln!(writer, "{}", fields.join("\t"))?;
+            } else {
+                writeln!(writer, "{text}")?;
+            }
         }
-        let mut sl: Vec<String> = line.trim().split('\t').map(str::to_string).collect();
-        if sl.len() < 8 {
-            writeln!(out, "{line}")?;
-            continue;
-        }
-        let key = format!("{}\t{}\t{}\t{}", sl[0], sl[1], sl[3], sl[4]);
-        if let Some(ids) = by_variant.get(&key) {
-            sl[7] = format!("{};transcriptOverlaps={}", sl[7].trim(), ids.join(","));
-            writeln!(out, "{}", sl.join("\t"))?;
-        } else {
-            writeln!(out, "{line}")?;
-        }
+        writer.flush()?;
     }
-    out.flush()?;
-    Ok(out_path)
+    Ok(out)
 }
 
 fn add_carriers(builder: &mut GraphBuilder, vcf_path: &Path) -> Result<()> {
@@ -903,5 +952,49 @@ mod tests {
         let combinations = reader.enumerate_combinations(2).unwrap();
         assert_eq!(combinations.len(), 1);
         assert_eq!(combinations[0].sequence, "VPEPTIDER");
+    }
+
+    fn annotated_text(vcf: &Path, gtf: &Path) -> String {
+        let file = annotate_vcf(vcf, gtf, "transcript_id").unwrap();
+        std::fs::read_to_string(file.path()).unwrap()
+    }
+
+    #[test]
+    fn annotate_vcf_matches_chromosome_and_reads_gzip() {
+        use std::io::Write as _;
+        let dir = tempdir().unwrap();
+        let gtf = dir.path().join("ref.gtf");
+        std::fs::write(
+            &gtf,
+            "chr2\ts\tCDS\t10\t21\t.\t+\t0\tgene_id \"G\"; transcript_id \"T2\";\n",
+        )
+        .unwrap();
+
+        let vcf = dir.path().join("v.vcf");
+        std::fs::write(
+            &vcf,
+            "##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+             chr1\t13\t.\tA\tG\t.\tPASS\tAF=0.25\n\
+             chr2\t13\t.\tA\tG\t.\tPASS\tAF=0.25\n",
+        )
+        .unwrap();
+        let text = annotated_text(&vcf, &gtf);
+        let mut lines = text.lines().filter(|l| !l.starts_with('#'));
+        assert!(!lines.next().unwrap().contains("transcriptOverlaps"));
+        assert!(lines.next().unwrap().contains("transcriptOverlaps=T2"));
+
+        let gz = dir.path().join("v.vcf.gz");
+        let mut enc = flate2::write::GzEncoder::new(
+            std::fs::File::create(&gz).unwrap(),
+            flate2::Compression::default(),
+        );
+        enc.write_all(
+            b"##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+              chr2\t13\t.\tA\tG\t.\tPASS\tAF=0.25\n",
+        )
+        .unwrap();
+        enc.finish().unwrap();
+        let text = annotated_text(&gz, &gtf);
+        assert!(text.contains("transcriptOverlaps=T2"));
     }
 }

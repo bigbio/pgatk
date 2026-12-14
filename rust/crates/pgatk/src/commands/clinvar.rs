@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use pgatk_core::config::{self, as_bool, as_i64, as_string, comma_list, Params};
-use pgatk_core::fasta::{read_fasta, FastaRecord};
+use pgatk_core::fasta::{open_text, read_fasta, FastaRecord};
 use pgatk_core::gff::{FeatureRegion, GffDb};
 use pgatk_core::logging;
 use pgatk_core::variant::{check_overlap, get_altseq, get_orfs_vcf, write_output};
@@ -251,17 +251,25 @@ fn build_overlap_map(
     gff_file: &Path,
     mapper: &ChromosomeMapper,
 ) -> Result<HashMap<String, Vec<String>>> {
-    // Collect CDS features in annotation order. bedtools reports A (VCF)
-    // intervals in order and B (GFF) hits in file order, so iterating variants
-    // then CDS features reproduces the transcript order per variant.
-    let text = std::fs::read_to_string(gff_file)?;
-    let mut cds_features: Vec<(String, i64, i64, String)> = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+    use std::io::BufRead;
+
+    // CDS intervals grouped by seqid and sorted by start; the sweep below only
+    // walks the intervals that can overlap the current variant. The file order
+    // is kept so the transcript order per variant matches the GFF.
+    let mut by_seqid: HashMap<String, Vec<(i64, i64, usize, String)>> = HashMap::new();
+    let mut reader = open_text(gff_file)?;
+    let mut line = String::new();
+    let mut order = 0usize;
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        let text = line.trim();
+        if text.is_empty() || text.starts_with('#') {
             continue;
         }
-        let cols: Vec<&str> = line.split('\t').collect();
+        let cols: Vec<&str> = text.split('\t').collect();
         if cols.len() < 9 || cols[2] != "CDS" {
             continue;
         }
@@ -269,15 +277,19 @@ fn build_overlap_map(
         if transcript.is_empty() {
             continue;
         }
-        cds_features.push((
-            cols[0].to_string(),
+        by_seqid.entry(cols[0].to_string()).or_default().push((
             cols[3].parse().unwrap_or(0),
             cols[4].parse().unwrap_or(0),
+            order,
             transcript,
         ));
+        order += 1;
+    }
+    for features in by_seqid.values_mut() {
+        features.sort_unstable_by_key(|f| f.0);
     }
 
-    let mut result: HashMap<String, Vec<String>> = HashMap::new();
+    let mut rows_by_seqid: HashMap<String, Vec<&VcfRecord>> = HashMap::new();
     for row in records {
         if row
             .ref_allele
@@ -286,24 +298,48 @@ fn build_overlap_map(
         {
             continue;
         }
-        let chrom_numeric = row.chrom.clone();
-        let pos = row.pos;
-        let chrom_refseq = mapper.map_chrom(&chrom_numeric, "refseq");
-        let var_end = pos + row.ref_allele.len() as i64 - 1;
-        for alt in row.alt.split(',') {
-            let alt = alt.trim();
-            if alt.is_empty() || alt.chars().any(|c| !matches!(c, 'A' | 'C' | 'G' | 'T')) {
+        rows_by_seqid
+            .entry(mapper.map_chrom(&row.chrom, "refseq"))
+            .or_default()
+            .push(row);
+    }
+
+    let mut result: HashMap<String, Vec<String>> = HashMap::new();
+    for (seqid, mut rows) in rows_by_seqid {
+        let Some(features) = by_seqid.get(&seqid) else {
+            continue;
+        };
+        rows.sort_unstable_by_key(|r| r.pos + r.ref_allele.len() as i64);
+        let mut next = 0usize;
+        let mut active: Vec<(usize, i64, &str)> = Vec::new();
+        for row in rows {
+            let pos = row.pos;
+            let var_end = pos + row.ref_allele.len() as i64 - 1;
+            while next < features.len() && features[next].0 <= var_end {
+                active.push((
+                    features[next].2,
+                    features[next].1,
+                    features[next].3.as_str(),
+                ));
+                next += 1;
+            }
+            active.retain(|(_, end, _)| *end >= pos);
+            if active.is_empty() {
                 continue;
             }
-            let variant_key = format!("{chrom_numeric}:{pos}:{}:{alt}", row.ref_allele);
-            for (seqid, start, end, transcript) in &cds_features {
-                if seqid != &chrom_refseq {
+            let mut hits: Vec<(usize, &str)> =
+                active.iter().map(|(order, _, t)| (*order, *t)).collect();
+            hits.sort_unstable_by_key(|(order, _)| *order);
+            for alt in row.alt.split(',') {
+                let alt = alt.trim();
+                if alt.is_empty() || alt.chars().any(|c| !matches!(c, 'A' | 'C' | 'G' | 'T')) {
                     continue;
                 }
-                if *start <= var_end && pos <= *end {
-                    let entry = result.entry(variant_key.clone()).or_default();
+                let variant_key = format!("{}:{pos}:{}:{alt}", row.chrom, row.ref_allele);
+                let entry = result.entry(variant_key).or_default();
+                for (_, transcript) in &hits {
                     if !entry.iter().any(|t| t == transcript) {
-                        entry.push(transcript.clone());
+                        entry.push((*transcript).to_string());
                     }
                 }
             }
@@ -596,7 +632,7 @@ pub fn run(args: ClinvarToProteindbArgs) -> Result<()> {
                         builder.add_variant(
                             protein,
                             alt_orf,
-                            Some(clnsig.clone()),
+                            Some(mc.clone()).filter(|s| !s.is_empty()),
                             OriginDraft {
                                 fasta_header: header,
                                 chrom: Some(chrom.clone()),

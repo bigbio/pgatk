@@ -55,6 +55,7 @@ RUN apt-get update \
         bedtools \
         gffread \
         libgomp1 \
+        procps \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /wheels /wheels
@@ -76,5 +77,4 @@ ENV PYTHONUNBUFFERED=1 \
 USER pgatk
 WORKDIR /data
 
-ENTRYPOINT ["pgatk"]
-CMD ["--help"]
+CMD ["pgatk", "--help"]

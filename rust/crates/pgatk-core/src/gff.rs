@@ -57,27 +57,48 @@ fn open_maybe_gzip(path: &Path) -> Result<Box<dyn BufRead>> {
     }
 }
 
+/// Whether the attribute column is GFF3 (`key=value;...`) rather than GTF
+/// (`key "value"; ...`). Detect on the first token so a `=` inside a quoted GTF
+/// value (`note "a=b";`) does not flip the dialect.
+fn is_gff3_attributes(raw: &str) -> bool {
+    let first = raw
+        .split(';')
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .unwrap_or("");
+    match (first.find('='), first.find(char::is_whitespace)) {
+        (Some(eq), Some(ws)) => eq < ws,
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
 /// Parse a GTF or GFF3 attribute column into a multimap.
 ///
 /// GTF: `key "value"; key2 "value2";`
 /// GFF3: `key=value;key2=value2`
 pub fn parse_attributes(raw: &str) -> HashMap<String, Vec<String>> {
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    let gff3 = is_gff3_attributes(raw);
     for part in raw.split(';') {
         let part = part.trim();
         if part.is_empty() {
             continue;
         }
-        if let Some(eq) = part.find('=') {
-            let key = part[..eq].trim();
-            let value = part[eq + 1..].trim().trim_matches('"');
-            if !key.is_empty() {
-                out.entry(key.to_string())
-                    .or_default()
-                    .push(value.to_string());
+        if gff3 {
+            if let Some(eq) = part.find('=') {
+                let key = part[..eq].trim();
+                let value = part[eq + 1..].trim().trim_matches('"');
+                if !key.is_empty() {
+                    out.entry(key.to_string())
+                        .or_default()
+                        .push(value.to_string());
+                }
+            } else if !part.is_empty() {
+                out.entry(part.to_string()).or_default().push(String::new());
             }
         } else {
-            // GTF: key "value" or key value
+            // GTF: key "value" or key value; '=' is part of the value.
             let mut split = part.splitn(2, char::is_whitespace);
             let key = split.next().unwrap_or("").trim();
             let value = split.next().unwrap_or("").trim().trim_matches('"');
@@ -132,6 +153,11 @@ pub struct GffDb {
     cache_path: Option<PathBuf>,
 }
 
+fn is_read_only(err: &PgatkError) -> bool {
+    let text = err.to_string().to_ascii_lowercase();
+    text.contains("read-only") || text.contains("read only") || text.contains("permission denied")
+}
+
 impl GffDb {
     /// Open (and if needed build) a cached index for `path`.
     pub fn open(path: &Path) -> Result<Self> {
@@ -152,7 +178,7 @@ impl GffDb {
                 })
                 .optional()
                 .unwrap_or(None);
-            if version.as_deref() == Some("1") {
+            if version.as_deref() == Some("2") {
                 return Ok(Self {
                     conn,
                     cache_path: Some(cache),
@@ -160,17 +186,44 @@ impl GffDb {
             }
         }
 
-        let tmp = PathBuf::from(format!("{}.tmp", cache.display()));
-        let _ = std::fs::remove_file(&tmp);
-        let mut db = Self::from_path_inner(path, &tmp)?;
-        std::fs::rename(&tmp, &cache).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            PgatkError::Message(format!("rename cache {}: {e}", cache.display()))
+        match Self::build_cache(path, &cache) {
+            Ok(db) => Ok(db),
+            // Reference annotations are often mounted read-only; fall back to an
+            // in-memory index rather than failing the run.
+            Err(err) if is_read_only(&err) => {
+                let reader = open_maybe_gzip(path)?;
+                Self::build(reader, Path::new(":memory:"))
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    fn build_cache(path: &Path, cache: &Path) -> Result<Self> {
+        let parent = cache.parent().unwrap_or_else(|| Path::new("."));
+        // A unique temporary file in the cache directory avoids the `<cache>.tmp`
+        // race between concurrent workers and lets rename publish atomically.
+        let tmp = tempfile::Builder::new()
+            .prefix(".pgatk-gff-")
+            .suffix(".db.tmp")
+            .tempfile_in(parent)
+            .map_err(|e| {
+                PgatkError::Message(format!(
+                    "create temporary index next to {}: {e}",
+                    cache.display()
+                ))
+            })?;
+        {
+            let db = Self::from_path_inner(path, tmp.path())?;
+            drop(db);
+        }
+        tmp.persist(cache).map_err(|e| {
+            PgatkError::Message(format!("rename cache {}: {}", cache.display(), e.error))
         })?;
-        // Reopen at the final path so the cache is fully materialised.
-        db.conn = Connection::open(&cache)?;
-        db.cache_path = Some(cache);
-        Ok(db)
+        let conn = Connection::open(cache)?;
+        Ok(Self {
+            conn,
+            cache_path: Some(cache.to_path_buf()),
+        })
     }
 
     fn from_path_inner(path: &Path, db_path: &Path) -> Result<Self> {
@@ -192,6 +245,7 @@ impl GffDb {
              CREATE TABLE features (
                  idx INTEGER PRIMARY KEY,
                  id TEXT NOT NULL,
+                 base_id TEXT NOT NULL,
                  seqid TEXT NOT NULL,
                  source TEXT NOT NULL,
                  featuretype TEXT NOT NULL,
@@ -206,13 +260,13 @@ impl GffDb {
                  child INTEGER NOT NULL
              );
              CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             INSERT INTO meta(key,value) VALUES('schema','1');",
+             INSERT INTO meta(key,value) VALUES('schema','2');",
         )?;
         let tx = conn.transaction()?;
         {
             let mut insert_feature = tx.prepare(
-                "INSERT INTO features(id,seqid,source,featuretype,start,end,strand,phase,attrs)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                "INSERT INTO features(id,base_id,seqid,source,featuretype,start,end,strand,phase,attrs)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             )?;
             let mut insert_parent =
                 tx.prepare("INSERT INTO parents(parent,child) VALUES(?1,?2)")?;
@@ -230,7 +284,7 @@ impl GffDb {
                 }
                 let featuretype = fields[2];
                 let attrs = parse_attributes(fields[8]);
-                let (raw_id, parents) = if fields[8].contains('=') {
+                let (raw_id, parents) = if is_gff3_attributes(fields[8]) {
                     gff3_parent_and_id(&attrs)
                 } else {
                     gtf_parent_and_id(featuretype, &attrs)
@@ -246,9 +300,12 @@ impl GffDb {
                     format!("{}_{}", raw_id, count)
                 };
                 *count += 1;
+                let stripped = id.strip_prefix("rna-").unwrap_or(&id);
+                let base_id = stripped.split('.').next().unwrap_or(stripped);
 
                 insert_feature.execute(params![
                     id,
+                    base_id,
                     fields[0],
                     fields[1],
                     featuretype,
@@ -267,6 +324,7 @@ impl GffDb {
         }
         tx.execute_batch(
             "CREATE INDEX idx_features_id ON features(id);
+             CREATE INDEX idx_features_base ON features(featuretype, base_id);
              CREATE INDEX idx_parents_parent ON parents(parent);
              CREATE INDEX idx_features_type ON features(featuretype);",
         )?;
@@ -432,23 +490,19 @@ impl GffDb {
             .join(",");
         let sql = format!(
             "SELECT id,seqid,source,featuretype,start,end,strand,phase,attrs
-             FROM features WHERE featuretype IN ({placeholders}) ORDER BY idx"
+             FROM features WHERE featuretype IN ({placeholders}) AND base_id = ?
+             ORDER BY idx LIMIT 1"
         );
         let mut stmt = self.conn.prepare(&sql).ok()?;
-        let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(types.len());
+        let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(types.len() + 1);
         for t in types {
             params.push(t);
         }
-        let rows = stmt
-            .query_map(params.as_slice(), Self::row_to_feature)
-            .ok()?;
-        for row in rows.flatten() {
-            let stripped = row.id.strip_prefix("rna-").unwrap_or(&row.id);
-            if stripped.split('.').next().unwrap_or(stripped) == base {
-                return Some(row);
-            }
-        }
-        None
+        params.push(&base);
+        stmt.query_row(params.as_slice(), Self::row_to_feature)
+            .optional()
+            .ok()
+            .flatten()
     }
 }
 
@@ -495,6 +549,16 @@ NC_1\tsrc\tCDS\t15\t90\t.\t+\t0\tID=cds-P;Parent=rna-T.1
         let cds = db.children("rna-T.1", &["CDS"]);
         assert_eq!(cds.len(), 1);
         assert_eq!(cds[0].start, 15);
+    }
+
+    #[test]
+    fn gtf_with_equals_in_value_is_still_gtf() {
+        let gtf = "22\ts\tmRNA\t1\t9\t.\t+\t.\t\
+                   gene_id \"G\"; transcript_id \"T\"; note \"a=b\"; \
+                   gene_biotype \"protein_coding\";\n";
+        let db = GffDb::from_reader(Cursor::new(gtf.as_bytes())).unwrap();
+        assert!(db.get("T").is_some());
+        assert_eq!(db.transcript_biotype("T"), "protein_coding");
     }
 
     #[test]

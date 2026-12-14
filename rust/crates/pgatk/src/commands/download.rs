@@ -12,8 +12,13 @@ const REMAINING_DOWNLOAD_TRIES: usize = 4;
 /// Existing files are reused. ftp:// URLs are fetched over https:// because
 /// the public Ensembl FTP host serves the same tree over HTTPS and the HTTP
 /// client used here does not implement FTP.
-pub fn download_file(url: &str, file_name: &str, progress_prefix: &str) -> Option<String> {
-    if Path::new(file_name).is_file() {
+pub fn download_file(
+    url: &str,
+    file_name: &str,
+    progress_prefix: &str,
+    force: bool,
+) -> Option<String> {
+    if !force && Path::new(file_name).is_file() {
         return Some(file_name.to_string());
     }
     let scheme = url.split(':').next().unwrap_or("");
@@ -60,7 +65,10 @@ fn try_download(url: &str, file_name: &str, progress_prefix: &str) -> Result<()>
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
     let mut reader = response.into_reader();
-    let mut out = File::create(file_name).map_err(|e| anyhow!("cannot create {file_name}: {e}"))?;
+    // Download into a sidecar file and rename only on completion, so an
+    // interrupted transfer never looks like a finished download.
+    let part = format!("{file_name}.part");
+    let mut out = File::create(&part).map_err(|e| anyhow!("cannot create {part}: {e}"))?;
     let mut buf = vec![0u8; 64 * 1024];
     let mut downloaded: u64 = 0;
     let mut last_pct: i64 = -1;
@@ -104,5 +112,10 @@ fn try_download(url: &str, file_name: &str, progress_prefix: &str) -> Result<()>
         }
     }
     out.flush()?;
+    drop(out);
+    std::fs::rename(&part, file_name).map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        anyhow!("cannot publish {file_name}: {e}")
+    })?;
     Ok(())
 }

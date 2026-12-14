@@ -62,18 +62,21 @@ class _RustCommand(click.Command):
         )
 
     def invoke(self, ctx):
-        import pgatk_python
-
         argv = [self.name, *ctx.args]
+        try:
+            import pgatk_python
+        except ImportError as exc:
+            raise click.ClickException(
+                "generation commands require the Rust extension. "
+                "Install a pgatk-python wheel or run `maturin develop --release` "
+                "in rust/crates/pgatk-python."
+            ) from exc
         try:
             pgatk_python.run_command(argv)
         except ValueError as exc:
-            # clap returns help/version text as a "parse error"; surface it as
-            # normal Click output instead of a failed command.
-            if "-h" in argv or "--help" in argv:
-                click.echo(str(exc))
-                return
-            raise
+            # Rust prints help/version text and returns success itself; a
+            # ValueError here is a real parse error.
+            raise click.ClickException(str(exc)) from exc
 
 
 @click.group(context_settings=CONTEXT_SETTINGS)
@@ -123,9 +126,6 @@ def main():
             pgatk_python.run_command(sys.argv[1:])
             return
         except ValueError as exc:
-            if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
-                print(exc)
-                return
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(2) from exc
         except Exception as exc:  # noqa: BLE001 - surface Rust errors

@@ -94,10 +94,13 @@ pub fn get_altseq(
         0
     } else if strand == "-" {
         0
-    } else {
+    } else if cds_info.len() == 2 {
         let phase = features_info.first().map(|f| f.phase).unwrap_or(0);
         ref_seq = py_slice(&ref_seq, start_coding_index, stop_coding_index);
         phase
+    } else {
+        ref_seq = py_slice(&ref_seq, start_coding_index, stop_coding_index);
+        0
     };
 
     let mut nc_index: i64 = 0;
@@ -108,6 +111,15 @@ pub fn get_altseq(
             } else {
                 nc_index + (var_pos - feature.start) - phase
             };
+            // The variant falls in the 5' partial codon that the CDS phase trims
+            // (or past the coding sequence). Do not let a negative/overflowing
+            // index wrap around the sequence.
+            if var_index_in_cds < 0 || var_index_in_cds >= ref_seq.len() as i64 {
+                if strand == "-" {
+                    ref_seq.reverse();
+                }
+                return (ref_seq, Vec::new());
+            }
             let var_end_genomic = var_pos + ref_allele.len() as i64 - 1;
             let exonic_ref_len = var_end_genomic.min(feature.end) - var_pos + 1;
             let c = exonic_ref_len.max(0);
@@ -240,6 +252,22 @@ mod tests {
         let (r, a) = get_altseq(b"AATGGAA", b"T", b"C", 12, "+", &f, &[3, 7]);
         assert_eq!(r, b"TGGAA");
         assert_eq!(a, b"CGGAA");
+    }
+
+    #[test]
+    fn partial_codon_boundary_does_not_wrap() {
+        let f = [FeatureRegion {
+            start: 3,
+            end: 14,
+            featuretype: "CDS".to_string(),
+            phase: 2,
+        }];
+        let cds = [3, 14];
+        for var_pos in [3, 4] {
+            let (r, a) = get_altseq(b"NNATGAAATTTCCC", b"A", b"G", var_pos, "+", &f, &cds);
+            assert_eq!(r, b"ATGAAATTTCCC");
+            assert!(a.is_empty(), "position {var_pos} wrapped into the protein");
+        }
     }
 
     #[test]

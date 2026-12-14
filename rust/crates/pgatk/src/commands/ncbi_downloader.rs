@@ -68,7 +68,7 @@ pub fn run(args: NcbiDownloaderArgs) -> Result<()> {
             continue;
         }
         logging::info(&format!("[{index}/{total}] Downloading: {url}"));
-        if let Some(result) = download_file(&url, &local.to_string_lossy(), name) {
+        if let Some(result) = download_file(&url, &local.to_string_lossy(), name, args.force) {
             logging::info(&format!("Saved: {result}"));
             downloaded.push(PathBuf::from(result));
         } else {
@@ -88,7 +88,7 @@ pub fn run(args: NcbiDownloaderArgs) -> Result<()> {
             continue;
         }
         logging::info(&format!("[{index}/{total}] Downloading: {url}"));
-        if let Some(result) = download_file(&url, &local.to_string_lossy(), name) {
+        if let Some(result) = download_file(&url, &local.to_string_lossy(), name, args.force) {
             logging::info(&format!("Saved: {result}"));
             downloaded.push(PathBuf::from(result));
         } else {

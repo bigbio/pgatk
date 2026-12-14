@@ -793,33 +793,40 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
     let mut group_order: Vec<String> = Vec::new();
     let mut group_mutations: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut graph = graph_out.as_ref().map(|_| GraphBuilder::new());
-    for result in results {
+    // Duplicate headers: keep the last result (the flat FASTA contract) and write
+    // the graph entry from the same result so both outputs agree.
+    let mut winning: HashMap<String, usize> = HashMap::new();
+    for (i, result) in results.iter().enumerate() {
         if !main_mutations.contains_key(&result.header) {
             main_order.push(result.header.clone());
-            if let Some(builder) = graph.as_mut() {
-                builder.add_variant(
-                    ProteinRow::new(
-                        result.protein_id.clone(),
-                        result.transcript.clone(),
-                        Some(result.gene.clone()),
-                        Some(result.transcript.clone()),
-                        result.ref_prot.clone(),
-                    ),
-                    &result.prot,
-                    Some(result.varclass.clone()),
-                    OriginDraft {
-                        fasta_header: result.header.clone(),
-                        chrom: result.chrom.clone(),
-                        pos: result.pos,
-                        ref_allele: result.ref_allele.clone(),
-                        alt_allele: result.alt_allele.clone(),
-                        transcript: Some(result.transcript.clone()),
-                        source_database: Some("cBioPortal".to_string()),
-                        evidence: Some(format!("{}:{}", result.varclass, result.aa_mut)),
-                        ..Default::default()
-                    },
-                )?;
-            }
+        }
+        winning.insert(result.header.clone(), i);
+    }
+    for header in &main_order {
+        let result = &results[winning[header]];
+        if let Some(builder) = graph.as_mut() {
+            builder.add_variant(
+                ProteinRow::new(
+                    result.protein_id.clone(),
+                    result.transcript.clone(),
+                    Some(result.gene.clone()),
+                    Some(result.transcript.clone()),
+                    result.ref_prot.clone(),
+                ),
+                &result.prot,
+                Some(result.varclass.clone()),
+                OriginDraft {
+                    fasta_header: result.header.clone(),
+                    chrom: result.chrom.clone(),
+                    pos: result.pos,
+                    ref_allele: result.ref_allele.clone(),
+                    alt_allele: result.alt_allele.clone(),
+                    transcript: Some(result.transcript.clone()),
+                    source_database: Some("cBioPortal".to_string()),
+                    evidence: Some(format!("{}:{}", result.varclass, result.aa_mut)),
+                    ..Default::default()
+                },
+            )?;
         }
         main_mutations.insert(result.header.clone(), result.prot.clone());
         if split_by_filter_column {

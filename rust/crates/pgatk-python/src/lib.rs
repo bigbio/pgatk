@@ -40,7 +40,7 @@ fn map_anyhow(err: anyhow::Error) -> PyErr {
 
 /// Run a pgatk command line through the Rust implementation.
 #[pyfunction]
-fn run_command(argv: Vec<String>) -> PyResult<usize> {
+fn run_command(argv: Vec<String>, py: Python<'_>) -> PyResult<usize> {
     let Some(command) = argv.first() else {
         return Err(PyValueError::new_err("argv must not be empty"));
     };
@@ -49,8 +49,12 @@ fn run_command(argv: Vec<String>) -> PyResult<usize> {
             "command '{command}' is not available through the bindings (network downloaders stay in Python)"
         )));
     }
-    match pgatk::run_argv(argv) {
+    match py.detach(|| pgatk::run_argv(argv)) {
         Ok(()) => Ok(0),
+        Err(pgatk::RunError::Clap(err)) if !err.use_stderr() => {
+            let _ = err.print();
+            Ok(0)
+        }
         Err(pgatk::RunError::Clap(err)) => Err(PyValueError::new_err(err.to_string())),
         Err(pgatk::RunError::Command(err)) => Err(map_anyhow(err)),
     }
@@ -58,33 +62,52 @@ fn run_command(argv: Vec<String>) -> PyResult<usize> {
 
 #[pyfunction]
 #[pyo3(signature = (graph, output, max_alterations=1))]
-fn export_fasta(graph: &str, output: &str, max_alterations: usize) -> PyResult<usize> {
-    let reader = GraphReader::open(Path::new(graph)).map_err(map_anyhow)?;
-    reader
-        .export_fasta_with_combinations(Path::new(output), max_alterations)
-        .map_err(map_anyhow)
+fn export_fasta(
+    graph: &str,
+    output: &str,
+    max_alterations: usize,
+    py: Python<'_>,
+) -> PyResult<usize> {
+    py.detach(|| {
+        let reader = GraphReader::open(Path::new(graph)).map_err(map_anyhow)?;
+        reader
+            .export_fasta_with_combinations(Path::new(output), max_alterations)
+            .map_err(map_anyhow)
+    })
 }
 
 #[pyfunction]
-fn graph_info(graph: &str, py: Python<'_>) -> PyResult<Py<PyDict>> {
-    let reader = GraphReader::open(Path::new(graph)).map_err(map_anyhow)?;
+#[pyo3(signature = (graph, max_alterations=1))]
+fn graph_info(graph: &str, max_alterations: usize, py: Python<'_>) -> PyResult<Py<PyDict>> {
+    let (proteins, alterations, origins, samples, carriers, combinations, protein_ids) = py
+        .detach(|| {
+            let reader = GraphReader::open(Path::new(graph)).map_err(map_anyhow)?;
+            let combinations = if max_alterations >= 2 {
+                reader
+                    .enumerate_combinations(max_alterations)
+                    .map(|c| c.len())
+                    .map_err(map_anyhow)?
+            } else {
+                0
+            };
+            Ok::<_, PyErr>((
+                reader.proteins.len(),
+                reader.alterations.len(),
+                reader.origins.len(),
+                reader.samples.len(),
+                reader.carriers.len(),
+                combinations,
+                reader.proteins.keys().cloned().collect::<Vec<_>>(),
+            ))
+        })?;
     let dict = PyDict::new(py);
-    dict.set_item("proteins", reader.proteins.len())?;
-    dict.set_item("alterations", reader.alterations.len())?;
-    dict.set_item("origins", reader.origins.len())?;
-    dict.set_item("samples", reader.samples.len())?;
-    dict.set_item("carriers", reader.carriers.len())?;
-    dict.set_item(
-        "combinations",
-        reader
-            .enumerate_combinations(8)
-            .map(|c| c.len())
-            .unwrap_or(0),
-    )?;
-    dict.set_item(
-        "protein_ids",
-        reader.proteins.keys().cloned().collect::<Vec<_>>(),
-    )?;
+    dict.set_item("proteins", proteins)?;
+    dict.set_item("alterations", alterations)?;
+    dict.set_item("origins", origins)?;
+    dict.set_item("samples", samples)?;
+    dict.set_item("carriers", carriers)?;
+    dict.set_item("combinations", combinations)?;
+    dict.set_item("protein_ids", protein_ids)?;
     Ok(dict.unbind())
 }
 
@@ -236,25 +259,28 @@ impl GraphBuilder {
         assembly: Option<String>,
         annotation_release: Option<String>,
         settings_json: Option<String>,
+        py: Python<'_>,
     ) -> PyResult<()> {
         let settings = match settings_json {
             Some(text) => serde_json::from_str(&text)
                 .map_err(|e| PyValueError::new_err(format!("invalid settings JSON: {e}")))?,
             None => json!({}),
         };
-        self.inner
-            .write(
-                Path::new(dir),
-                GraphMetadata {
-                    schema_version: pgatk_graph::SCHEMA_VERSION,
-                    pgatk_version: env!("CARGO_PKG_VERSION").to_string(),
-                    reference_proteome_md5: String::new(),
-                    assembly,
-                    annotation_release,
-                    settings,
-                },
-            )
-            .map_err(map_anyhow)
+        py.detach(|| {
+            self.inner
+                .write(
+                    Path::new(dir),
+                    GraphMetadata {
+                        schema_version: pgatk_graph::SCHEMA_VERSION,
+                        pgatk_version: env!("CARGO_PKG_VERSION").to_string(),
+                        reference_proteome_md5: String::new(),
+                        assembly,
+                        annotation_release,
+                        settings,
+                    },
+                )
+                .map_err(map_anyhow)
+        })
     }
 
     fn protein_count(&self) -> usize {
