@@ -9,7 +9,7 @@ use pgatk_core::fasta::{open_text, read_fasta, FastaRecord};
 use pgatk_core::gff::{FeatureRegion, GffDb};
 use pgatk_core::logging;
 use pgatk_core::variant::{check_overlap, get_altseq, get_orfs_vcf, write_output};
-use pgatk_core::vcf::{read_clinvar_vcf, VcfRecord};
+use pgatk_core::vcf::VcfReader;
 use pgatk_graph::{GraphBuilder, GraphMetadata, OriginDraft, ProteinRow, SCHEMA_VERSION};
 use rayon::prelude::*;
 use serde_yaml::Value;
@@ -246,8 +246,15 @@ fn extract_transcript_id(attrs: &str) -> String {
     String::new()
 }
 
+struct VariantRow {
+    chrom: String,
+    pos: i64,
+    ref_allele: String,
+    alt: String,
+}
+
 fn build_overlap_map(
-    records: &[VcfRecord],
+    vcf_path: &Path,
     gff_file: &Path,
     mapper: &ChromosomeMapper,
     workers: Option<usize>,
@@ -290,8 +297,9 @@ fn build_overlap_map(
         features.sort_unstable_by_key(|f| f.0);
     }
 
-    let mut rows_by_seqid: HashMap<String, Vec<&VcfRecord>> = HashMap::new();
-    for row in records {
+    let mut rows_by_seqid: HashMap<String, Vec<VariantRow>> = HashMap::new();
+    for row in VcfReader::open(vcf_path)? {
+        let row = row?;
         if row
             .ref_allele
             .chars()
@@ -302,10 +310,15 @@ fn build_overlap_map(
         rows_by_seqid
             .entry(mapper.map_chrom(&row.chrom, "refseq"))
             .or_default()
-            .push(row);
+            .push(VariantRow {
+                chrom: row.chrom,
+                pos: row.pos,
+                ref_allele: row.ref_allele,
+                alt: row.alt,
+            });
     }
 
-    let scan = |(seqid, mut rows): (String, Vec<&VcfRecord>)| {
+    let scan = |(seqid, mut rows): (String, Vec<VariantRow>)| {
         let mut result: HashMap<String, Vec<String>> = HashMap::new();
         let Some(features) = by_seqid.get(&seqid) else {
             return result;
@@ -347,8 +360,8 @@ fn build_overlap_map(
         }
         result
     };
-    let groups: Vec<(String, Vec<&VcfRecord>)> = rows_by_seqid.into_iter().collect();
-    let reduce = |groups: Vec<(String, Vec<&VcfRecord>)>| {
+    let groups: Vec<(String, Vec<VariantRow>)> = rows_by_seqid.into_iter().collect();
+    let reduce = |groups: Vec<(String, Vec<VariantRow>)>| {
         groups
             .into_par_iter()
             .map(scan)
@@ -416,8 +429,12 @@ pub fn run(args: ClinvarToProteindbArgs) -> Result<()> {
         .map(|k| (k.split('.').next().unwrap_or(k).to_string(), k.clone()))
         .collect();
 
-    let (_metadata, records) = read_clinvar_vcf(Path::new(&args.vcf))?;
-    let overlap_map = build_overlap_map(&records, Path::new(&args.gff), &mapper, args.workers)?;
+    let overlap_map = build_overlap_map(
+        Path::new(&args.vcf),
+        Path::new(&args.gff),
+        &mapper,
+        args.workers,
+    )?;
 
     let mut out = BufWriter::new(File::create(&args.output)?);
     let mut stats = Stats::default();
@@ -433,7 +450,8 @@ pub fn run(args: ClinvarToProteindbArgs) -> Result<()> {
     }
     let mut graph = args.graph_out.as_ref().map(|_| GraphBuilder::new());
 
-    for record in &records {
+    for record in VcfReader::open(Path::new(&args.vcf))? {
+        let record = record?;
         stats.processed += 1;
         if record
             .ref_allele
