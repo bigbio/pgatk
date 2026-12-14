@@ -6,9 +6,9 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
-import os
 import shutil
-import subprocess
+# The harness runs the fixed Rust binary built from this repository; no shell.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
@@ -58,7 +58,8 @@ def compare_case(case: Case, binary: Path, keep_work: bool) -> list[str]:
 
     work = prepare_work(case, WORK_ROOT)
 
-    proc = subprocess.run(
+    # Fixed argv from the case table; no shell.
+    proc = subprocess.run(  # nosec B603
         [str(binary), *case.argv],
         cwd=work,
         env=env_for_run(),

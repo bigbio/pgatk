@@ -2,6 +2,9 @@
 # matches the workspace MSRV.
 FROM rust:1.88-slim-bookworm AS builder
 
+# Debian slim images carry the distro's security-updated package versions;
+# pinning them here would go stale. Hadolint's DL3008 is waived for that reason.
+# hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
@@ -20,8 +23,11 @@ COPY rust ./rust
 COPY pgatk ./pgatk
 COPY pyproject.toml README.md LICENSE.txt MANIFEST.in ./
 
-RUN cd rust/crates/pgatk-python \
-    && /opt/maturin/bin/maturin build --release --out /wheels
+WORKDIR /src/rust/crates/pgatk-python
+
+RUN /opt/maturin/bin/maturin build --release --out /wheels
+
+WORKDIR /src
 
 RUN /opt/maturin/bin/pip wheel --no-deps --wheel-dir /wheels .
 
@@ -41,6 +47,9 @@ LABEL org.opencontainers.image.title="pgatk" \
       container="pgatk" \
       software.version="${PGATK_VERSION}"
 
+# Debian slim images carry the distro's security-updated package versions;
+# pinning them here would go stale. Hadolint's DL3008 is waived for that reason.
+# hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bedtools \

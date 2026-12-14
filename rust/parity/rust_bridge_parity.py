@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
-import subprocess
+# The harness runs the fixed Python CLI entry point; no shell.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
@@ -51,7 +51,8 @@ def run_case(case: Case, keep_work: bool) -> list[str]:
 
     work = prepare_work(case, WORK_ROOT)
     env = env_for_run()
-    proc = subprocess.run(
+    # Fixed argv from the case table; no shell.
+    proc = subprocess.run(  # nosec B603
         [sys.executable, "-m", "pgatk.cli", *case.argv],
         cwd=work,
         env=env,

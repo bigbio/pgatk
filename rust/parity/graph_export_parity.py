@@ -7,7 +7,8 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import subprocess
+# The harness runs the fixed Rust binary built from this repository; no shell.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
@@ -38,7 +39,8 @@ def run_case(case: Case, binary: Path, keep_work: bool) -> list[str]:
     argv = list(case.argv)
     # The output path already exists in argv for all of these commands.
     argv.extend(["--graph-out", "graph"])
-    proc = subprocess.run(
+    # Fixed argv from the case table; no shell.
+    proc = subprocess.run(  # nosec B603
         [str(binary), *argv],
         cwd=work,
         env=env_for_run(),
@@ -51,7 +53,8 @@ def run_case(case: Case, binary: Path, keep_work: bool) -> list[str]:
         return [f"graph build failed with exit {proc.returncode}:\n{proc.stderr[-2000:]}"]
 
     exported = work / "exported.fa"
-    proc = subprocess.run(
+    # Fixed argv from the case table; no shell.
+    proc = subprocess.run(  # nosec B603
         [str(binary), "export-fasta", "--graph", "graph", "--output", str(exported)],
         cwd=work,
         env=env_for_run(),
