@@ -8,9 +8,7 @@ use pgatk_core::fasta::{open_text, read_fasta, FastaRecord};
 use pgatk_core::gff::{FeatureRegion, GffDb};
 use pgatk_core::logging;
 use pgatk_core::variant::{check_overlap, get_altseq, get_orfs_vcf, write_output};
-use pgatk_core::vcf::{
-    parse_info, read_vcf, read_vcf_metadata, VcfReader, VcfRecord, VcfSampleReader,
-};
+use pgatk_core::vcf::{read_vcf, read_vcf_metadata, VcfReader, VcfRecord, VcfSampleReader};
 use pgatk_graph::{
     CarrierRow, GraphBuilder, GraphMetadata, OriginDraft, ProteinRow, SampleRow, SCHEMA_VERSION,
 };
@@ -191,8 +189,6 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
             continue;
         }
 
-        let info_kv = parse_info(&record.info);
-
         let accepted_is_all = accepted_filters.len() == 1 && accepted_filters[0] == "ALL";
         if !ignore_filters
             && !accepted_is_all
@@ -221,10 +217,7 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
         }
 
         if !af_field.is_empty() {
-            let af = match info_kv
-                .get(&af_field)
-                .and_then(|v| v.trim().parse::<f64>().ok())
-            {
+            let af = match info_value(&record.info, &af_field).and_then(|v| v.parse::<f64>().ok()) {
                 Some(v) => v,
                 None => {
                     stats.invalid += 1;
@@ -245,7 +238,7 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
         };
 
         let mut processed_transcript_allele: HashSet<String> = HashSet::new();
-        let transcript_records = match info_kv.get(&annotation_field_name) {
+        let transcript_records = match info_value(&record.info, &annotation_field_name) {
             Some(v) => v,
             None => {
                 stats.invalid += 1;
@@ -452,9 +445,8 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
                             let population_af = if af_field.is_empty() {
                                 None
                             } else {
-                                info_kv
-                                    .get(&af_field)
-                                    .and_then(|v| v.trim().parse::<f64>().ok())
+                                info_value(&record.info, &af_field)
+                                    .and_then(|v| v.parse::<f64>().ok())
                             };
                             for (frame_idx, alt_orf) in alt_orfs.iter().enumerate() {
                                 if ref_orfs.iter().any(|r| r == alt_orf) {
@@ -793,6 +785,18 @@ fn get_key(header: &str) -> String {
     } else {
         first.to_string()
     }
+}
+
+/// The value of one INFO key without building a map for the whole column.
+fn info_value<'a>(info: &'a str, key: &str) -> Option<&'a str> {
+    for part in info.split(';') {
+        match part.split_once('=') {
+            Some((k, v)) if k.trim() == key => return Some(v.trim()),
+            None if part.trim() == key => return Some(""),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Python `str.lstrip("chr")`: remove any leading characters in {'c','h','r'}.

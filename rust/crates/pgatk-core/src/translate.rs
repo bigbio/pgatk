@@ -160,11 +160,15 @@ pub fn translate(seq: &[u8], table_id: u8, to_stop: bool) -> Result<String> {
         return Err(PgatkError::DualCodingToStop(table_id));
     }
 
-    let upper: Vec<u8> = seq.iter().map(u8::to_ascii_uppercase).collect();
-    let n = upper.len() - upper.len() % 3;
+    let n = seq.len() - seq.len() % 3;
     let mut out = String::with_capacity(n / 3);
-    for chunk in upper[..n].as_chunks::<3>().0 {
-        match resolve_codon(chunk, table)? {
+    for chunk in seq[..n].chunks_exact(3) {
+        let codon = [
+            chunk[0].to_ascii_uppercase(),
+            chunk[1].to_ascii_uppercase(),
+            chunk[2].to_ascii_uppercase(),
+        ];
+        match resolve_codon(&codon, table)? {
             Resolved::Amino(aa) => out.push(aa as char),
             Resolved::Stop => {
                 if to_stop {

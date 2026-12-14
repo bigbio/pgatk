@@ -139,9 +139,7 @@ fn fast_cleavage_sites(sequence: &str, enzyme_name: &str) -> Option<Vec<usize>> 
     let bytes = sequence.as_bytes();
     let mut sites = Vec::new();
     for (i, &residue) in bytes.iter().enumerate() {
-        if residues.as_bytes().contains(&residue)
-            && (!block_p || bytes.get(i + 1) != Some(&b'P'))
-        {
+        if residues.as_bytes().contains(&residue) && (!block_p || bytes.get(i + 1) != Some(&b'P')) {
             sites.push(i + 1);
         }
     }
