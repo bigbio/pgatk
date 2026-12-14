@@ -159,6 +159,94 @@ class TestGetAltseq:
         assert str(coding_alt) == "ATTTATGCAT"
 
 
+class TestGetAltseqFivePrimeIncompleteCDS:
+    """5'-incomplete CDS (GTF frame 1/2 on the first CDS), issue #109.
+
+    gffread drops the leading partial codon from the ``CDS=`` range, so the
+    variant index must be shifted by the frame.  The transcript below is
+    ``CG`` (partial codon) + ``TGG AAA TAA``; gffread writes ``CDS=3-11``.
+    """
+
+    TRANSCRIPT = Seq("CGTGGAAATAA")
+    CDS_INFO = [3, 11]
+
+    def test_plus_strand_snv_lands_on_right_base(self):
+        # exon 1: 100-104 (CG TGG), exon 2: 200-205 (AAA TAA)
+        features = [[100, 104, 'CDS', '2'], [200, 202, 'CDS', '0'], [203, 205, 'stop_codon', '0']]
+        coding_ref, coding_alt = get_altseq(
+            self.TRANSCRIPT, Seq("T"), Seq("C"), 102, '+', features, self.CDS_INFO)
+        assert str(coding_ref) == "TGGAAATAA"
+        assert str(coding_alt) == "CGGAAATAA"
+        assert str(coding_alt.translate()) == "RK*"  # W -> R, not W -> C
+
+    def test_plus_strand_variant_in_partial_codon_is_skipped(self):
+        features = [[100, 104, 'CDS', '2'], [200, 202, 'CDS', '0'], [203, 205, 'stop_codon', '0']]
+        ref, alt = get_altseq(
+            self.TRANSCRIPT, Seq("C"), Seq("A"), 100, '+', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
+        assert str(alt) == ""
+
+    def test_plus_strand_deletion_across_partial_codon_keeps_frame(self):
+        # Deletes G(101) and T(102): one partial-codon base and the first
+        # translated base.  The frame is anchored upstream, so the shift is
+        # a frameshift of the remaining CDS.
+        features = [[100, 104, 'CDS', '2'], [200, 202, 'CDS', '0'], [203, 205, 'stop_codon', '0']]
+        ref, alt = get_altseq(
+            self.TRANSCRIPT, Seq("CGT"), Seq("C"), 100, '+', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
+        assert str(alt) == "GAAATAA"
+
+    def test_minus_strand_snv_lands_on_right_base(self):
+        # Genomic 200-204 = revcomp("CGTGG") = CCACG; 100-105 = revcomp("AAATAA").
+        # Transcript base T at CDS index 0 is genomic 202 (A on the + strand).
+        features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 204, 'CDS', '2']]
+        coding_ref, coding_alt = get_altseq(
+            self.TRANSCRIPT, Seq("A"), Seq("G"), 202, '-', features, self.CDS_INFO)
+        assert str(coding_ref) == "TGGAAATAA"
+        assert str(coding_alt) == "CGGAAATAA"
+
+    def test_minus_strand_variant_in_partial_codon_is_skipped(self):
+        features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 204, 'CDS', '2']]
+        ref, alt = get_altseq(
+            self.TRANSCRIPT, Seq("C"), Seq("T"), 204, '-', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
+        assert str(alt) == ""
+
+    def test_minus_strand_deletion_across_partial_codon_keeps_frame(self):
+        # REF=CACG at 201 deletes genomic 202-204: the partial codon CG and
+        # the first translated T.  In frame, it removes the W codon:
+        # [?CG][TGG][AAA][TAA] -> [?GG][AAA][TAA].
+        features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 204, 'CDS', '2']]
+        ref, alt = get_altseq(
+            self.TRANSCRIPT, Seq("CACG"), Seq("C"), 201, '-', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
+        assert str(alt) == "AAATAA"
+        assert str(alt.translate()) == "K*"
+
+    def test_minus_strand_deletion_past_five_prime_end_is_skipped(self):
+        # REF=ACGTT at 202 deletes genomic 203-206: the partial codon (203-204)
+        # and two bases upstream of the transcript model.  The frame of the
+        # remaining CDS is unknown, so no alternate sequence is produced.
+        features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 204, 'CDS', '2']]
+        ref, alt = get_altseq(
+            self.TRANSCRIPT, Seq("ACGTT"), Seq("A"), 202, '-', features, self.CDS_INFO)
+        assert str(ref) == "TGGAAATAA"
+        assert str(alt) == ""
+
+    def test_minus_strand_deletion_past_five_prime_end_complete_cds_unchanged(self):
+        # Same deletion shape on a complete CDS (frame 0) is not skipped.
+        transcript = Seq("TGGAAATAA")
+        features = [[100, 102, 'stop_codon', '0'], [103, 105, 'CDS', '0'], [200, 202, 'CDS', '0']]
+        _ref, alt = get_altseq(transcript, Seq("ACATT"), Seq("A"), 200, '-', features, [1, 9])
+        assert str(alt) != ""
+
+    def test_frame_zero_unchanged(self):
+        transcript = Seq("TGGAAATAA")
+        features = [[100, 102, 'CDS', '0'], [200, 202, 'CDS', '0'], [203, 205, 'stop_codon', '0']]
+        _ref, alt = get_altseq(transcript, Seq("T"), Seq("C"), 100, '+', features, [1, 9])
+        assert str(alt) == "CGGAAATAA"
+
+
 # ---------------------------------------------------------------------------
 # get_orfs_vcf
 # ---------------------------------------------------------------------------

@@ -45,6 +45,28 @@ def check_overlap(var_start: int, var_end: int, features_info: Optional[list] = 
     return False
 
 
+def five_prime_cds_phase(features_info: list, strand: str) -> int:
+    """Return the GTF frame (0, 1 or 2) of the 5'-most CDS feature.
+
+    A non-zero frame marks a 5'-incomplete CDS (e.g. Ensembl ``cds_start_NF``
+    transcripts).  gffread skips those leading bases when it writes the
+    ``CDS=start-end`` header, so the transcript CDS starts ``frame`` bases
+    after the first genomic CDS base.
+
+    The frame is read from the optional fourth element of each
+    ``[start, end, type, frame]`` entry; entries without it count as frame 0.
+    """
+    cds = [f for f in features_info if len(f) > 3 and f[2] == 'CDS']
+    if not cds:
+        return 0
+    first = min(cds, key=lambda f: f[0]) if strand != '-' else max(cds, key=lambda f: f[1])
+    try:
+        frame = int(first[3])
+    except (TypeError, ValueError):  # '.' or missing
+        return 0
+    return frame if frame in (1, 2) else 0
+
+
 def get_altseq(
     ref_seq: str,
     ref_allele: str,
@@ -74,9 +96,13 @@ def get_altseq(
     strand : str
         ``'+'`` or ``'-'``.
     features_info : list
-        List of ``[start, end, type]`` triples.
+        List of ``[start, end, type]`` triples, optionally with the GTF frame
+        as a fourth element.  The frame of the 5'-most CDS is needed to place
+        variants correctly in 5'-incomplete transcripts (see
+        :func:`five_prime_cds_phase`).
     cds_info : list, optional
-        Two-element list ``[cds_start, cds_end]`` (1-based).
+        Two-element list ``[cds_start, cds_end]`` (1-based), as written by
+        gffread in the ``CDS=`` FASTA header.
 
     Returns
     -------
@@ -101,11 +127,20 @@ def get_altseq(
         ref_allele = ref_allele.complement()
         var_allele = var_allele.complement()
 
+    # gffread leaves the leading partial codon of a 5'-incomplete CDS out of
+    # the CDS= range, but the genomic CDS features still start at it.  Keep
+    # those `phase` bases while the edit is applied, so variant indices match
+    # the genomic walk below, then drop them from the transcript 5' end.  The
+    # reading frame is anchored upstream, so the first full codon always
+    # starts `phase` bases into the edited sequence, also after an indel.
+    phase = five_prime_cds_phase(features_info, strand) if len(cds_info) == 2 else 0
+    phase = min(phase, start_coding_index)  # the bases must exist in the transcript
+
     if strand == '-' and len(cds_info) == 2:
         n = len(ref_seq)
-        ref_seq = ref_seq[n - stop_coding_index:n - start_coding_index]
+        ref_seq = ref_seq[n - stop_coding_index:n - start_coding_index + phase]
     else:
-        ref_seq = ref_seq[start_coding_index:stop_coding_index]
+        ref_seq = ref_seq[start_coding_index - phase:stop_coding_index]
 
     nc_index = 0
     for feature in features_info:
@@ -116,6 +151,19 @@ def get_altseq(
             # into an intron, the intronic bases are absent from the
             # transcript and must not be counted.
             var_end_genomic = var_pos + len(ref_allele) - 1
+            # A variant that runs past the 5' end of a 5'-incomplete CDS also
+            # removes bases upstream of the transcript model.  How many of
+            # them are coding is unknown, so the reading frame of what is left
+            # cannot be determined; skip instead of emitting a guess.  Only
+            # the minus strand gets here: on the plus strand such a variant
+            # starts upstream of the first CDS and never matches a feature.
+            if phase and strand == '-' and var_end_genomic > max(f[1] for f in features_info):
+                logger.debug(
+                    "Variant at %d-%d extends past the 5' end of a 5'-incomplete "
+                    "CDS (phase %d); reading frame unknown, skipping",
+                    var_pos, var_end_genomic, phase,
+                )
+                return ref_seq[::-1][phase:], ""
             exonic_ref_len = min(var_end_genomic, feature[1]) - var_pos + 1
             c = max(exonic_ref_len, 0)
             # Clip the ALT allele by the same number of trailing bases that
@@ -133,9 +181,15 @@ def get_altseq(
                 )
             alt_seq = ref_seq[0:var_index_in_cds] + var_allele + ref_seq[var_index_in_cds + c::]
             if strand == '-':
-                return ref_seq[::-1], alt_seq[::-1]
-            else:
-                return ref_seq, alt_seq
+                ref_seq, alt_seq = ref_seq[::-1], alt_seq[::-1]
+            ref_seq, alt_seq = ref_seq[phase:], alt_seq[phase:]
+            if phase and alt_seq == ref_seq:
+                logger.debug(
+                    "Variant at %d only changes the untranslated partial codon of "
+                    "a 5'-incomplete CDS (phase %d); skipping", var_pos, phase,
+                )
+                return ref_seq, ""
+            return ref_seq, alt_seq
         else:
             # Log when variant starts outside this feature (intron-start)
             var_end_genomic = var_pos + len(ref_allele) - 1
@@ -148,6 +202,8 @@ def get_altseq(
 
         nc_index += (feature[1] - feature[0] + 1)
 
+    if phase:  # drop the partial codon, keeping this path's orientation
+        ref_seq = ref_seq[:len(ref_seq) - phase] if strand == '-' else ref_seq[phase:]
     return ref_seq, alt_seq
 
 
