@@ -162,7 +162,7 @@ pub fn translate(seq: &[u8], table_id: u8, to_stop: bool) -> Result<String> {
 
     let n = seq.len() - seq.len() % 3;
     let mut out = String::with_capacity(n / 3);
-    for chunk in seq[..n].chunks_exact(3) {
+    for chunk in seq[..n].as_chunks::<3>().0 {
         let codon = [
             chunk[0].to_ascii_uppercase(),
             chunk[1].to_ascii_uppercase(),

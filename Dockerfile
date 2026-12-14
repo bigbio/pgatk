@@ -77,4 +77,5 @@ ENV PYTHONUNBUFFERED=1 \
 USER pgatk
 WORKDIR /data
 
-CMD ["pgatk", "--help"]
+ENTRYPOINT ["pgatk"]
+CMD ["--help"]
