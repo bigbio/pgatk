@@ -40,7 +40,7 @@ same requested worker count rather than whole-machine saturation.
 | `spectrumai`, 200 PSMs / 119 MB mzML | **1.07 s / 12 MB** | 14.04 s / 183 MB | **13.1x** |
 | `spectrumai`, 2,000 PSMs / 119 MB mzML | **1.17 s / 16 MB** | 77.40 s / 198 MB | **66.2x** |
 | `spectrumai`, 2,000 scans / 977 MB mzML | **6.35 s / 50 MB** | 77.48 s / 807 MB | **12.2x** |
-| `cbioportal-to-proteindb`, 31,157 real TCGA MAFs | **3.22 s / 827 MB** | 53.58 s / 1.27 GB | **16.6x** |
+| `cbioportal-to-proteindb`, 31,157 real TCGA MAFs | **3.31 s / 827 MB** | 53.58 s / 1.27 GB | **16.2x** |
 | `cosmic-to-proteindb`, 30,476 real TCGA mutations in COSMIC schema | **3.13 s / 51 MB** | 16.63 s / 217 MB | **5.3x** |
 | `vcf-to-proteindb`, 78,641 real gnomAD VEP records | **6.97 s / 19 MB** | 9.68 s / 233 MB | **1.4x** |
 
