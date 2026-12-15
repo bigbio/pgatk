@@ -946,6 +946,21 @@ fn float_text(value: f64) -> String {
         .split_once('e')
         .and_then(|(_, exp)| exp.parse().ok())
         .unwrap_or(0);
+    if exponent < -4 || exponent > 15 {
+        for significant in 1..=17i32 {
+            let candidate = format!("{:.*e}", significant as usize - 1, value);
+            if candidate
+                .parse::<f64>()
+                .map(|parsed| parsed.to_bits() == value.to_bits())
+                .unwrap_or(false)
+            {
+                let (mantissa, exp) = candidate.split_once('e').unwrap_or((&candidate, "0"));
+                let exp: i32 = exp.parse().unwrap_or(0);
+                let sign = if exp < 0 { '-' } else { '+' };
+                return format!("{mantissa}e{sign}{:02}", exp.abs());
+            }
+        }
+    }
     for significant in 1..=17i32 {
         let decimals = (significant - 1 - exponent).max(0) as usize;
         let candidate = format!("{value:.decimals$}");
@@ -1201,6 +1216,18 @@ mod tests {
             assert_eq!(*ion, *expected_ion);
             assert!((mz - expected_mz).abs() < 1e-7, "{mz} != {expected_mz}");
         }
+    }
+
+    #[test]
+    fn float_text_matches_python_repr() {
+        assert_eq!(float_text(557255.09814453125), "557255.0981445312");
+        assert_eq!(float_text(837668.26611328125), "837668.2661132812");
+        assert_eq!(float_text(20_846_124.0), "20846124.0");
+        assert_eq!(float_text(1e-5), "1e-05");
+        assert_eq!(float_text(1.2e-5), "1.2e-05");
+        assert_eq!(float_text(1e16), "1e+16");
+        assert_eq!(float_text(1.2e16), "1.2e+16");
+        assert_eq!(float_text(1e15), "1000000000000000.0");
     }
 
     #[test]
