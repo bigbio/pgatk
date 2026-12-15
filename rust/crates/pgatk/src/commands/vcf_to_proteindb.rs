@@ -963,12 +963,7 @@ impl TranscriptIndex {
 }
 
 fn get_key(header: &str) -> String {
-    let first = header.split_whitespace().next().unwrap_or("");
-    if first.contains('|') {
-        first.split('|').nth(1).unwrap_or(first).to_string()
-    } else {
-        first.to_string()
-    }
+    crate::commands::fasta_key::fasta_key(header)
 }
 
 /// The value of one INFO key without building a map for the whole column.

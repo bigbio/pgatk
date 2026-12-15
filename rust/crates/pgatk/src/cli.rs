@@ -167,6 +167,8 @@ pub struct EnsemblDownloaderArgs {
     pub url_file: Option<String>,
     #[arg(long = "generate-transcripts")]
     pub generate_transcripts: bool,
+    #[arg(long = "force")]
+    pub force: bool,
 }
 
 #[derive(Args, Debug)]
@@ -432,9 +434,9 @@ pub struct GenerateDecoyArgs {
     pub output_database: Option<String>,
     #[arg(long = "input_database", alias = "input-database", required = true)]
     pub input_database: String,
-    #[arg(long = "method", value_enum, ignore_case = true)]
+    #[arg(short = 'm', long = "method", value_enum, ignore_case = true)]
     pub method: Option<DecoyMethod>,
-    #[arg(long = "decoy_prefix", alias = "decoy-prefix")]
+    #[arg(short = 'd', long = "decoy_prefix", alias = "decoy-prefix")]
     pub decoy_prefix: Option<String>,
     #[arg(short = 'e', long = "enzyme", default_value = "Trypsin")]
     pub enzyme: String,
@@ -444,7 +446,11 @@ pub struct GenerateDecoyArgs {
         default_value = "c"
     )]
     pub cleavage_position: String,
-    #[arg(long = "max_missed_cleavages", alias = "max-missed-cleavages")]
+    #[arg(
+        short = 's',
+        long = "max_missed_cleavages",
+        alias = "max-missed-cleavages"
+    )]
     pub max_missed_cleavages: Option<usize>,
     #[arg(long = "min_peptide_length", alias = "min-peptide-length")]
     pub min_peptide_length: Option<usize>,

@@ -17,6 +17,7 @@ use flate2::Compression;
 use mzdata::prelude::*;
 use mzdata::MzMLReader;
 use pgatk_core::config::load_config;
+use pgatk_core::logging;
 use rayon::prelude::*;
 use serde_yaml::Value;
 
@@ -450,28 +451,109 @@ fn named_modification_mass(name: &str) -> Option<f64> {
         "Deamidated" => 0.984016,
         "Methyl" => 14.015650,
         "Dimethyl" => 28.031300,
+        "Trimethyl" => 42.046950,
         "Formyl" => 27.994915,
         "Gln->pyro-Glu" => -17.026549,
         "Glu->pyro-Glu" => -18.010565,
+        "Carbamyl" => 43.005814,
+        "Propionyl" => 56.026215,
+        "Butyryl" => 70.041865,
+        "Crotonyl" => 68.026215,
+        "Malonyl" => 86.000394,
+        "Succinyl" => 100.016044,
+        "Glutaryl" => 114.031694,
+        // Isobaric labelling reagents are common in quantms output.
+        "TMT6plex" | "TMT10plex" | "TMT11plex" | "TMTpro" => 229.162932,
+        "TMT2plex" => 225.155833,
+        "iTRAQ4plex" => 144.102063,
+        "iTRAQ8plex" => 304.205360,
+        // Common SILAC labels.
+        "Label:13C(6)" => 6.020129,
+        "Label:13C(6)15N(1)" => 7.017164,
+        "Label:13C(6)15N(2)" => 8.014199,
+        "Label:13C(6)15N(4)" => 10.008269,
+        "Label:2H(4)" => 4.025107,
         _ => return None,
     })
 }
 
+/// Resolve a modification name, numeric shift or `UniMod:<id>` reference.
+fn modification_mass(name: &str) -> Option<f64> {
+    if let Some(rest) = name
+        .strip_prefix("UniMod:")
+        .or_else(|| name.strip_prefix("UNIMOD:"))
+    {
+        let id = rest.trim();
+        return match id {
+            "1" => Some(42.010565),    // Acetyl
+            "2" => Some(-0.984016),    // Amidated
+            "4" => Some(57.021464),    // Carbamidomethyl
+            "7" => Some(0.984016),     // Deamidated
+            "21" => Some(79.966331),   // Phospho
+            "26" => Some(14.015650),   // Methyl
+            "35" => Some(15.994915),   // Oxidation
+            "36" => Some(28.031300),   // Dimethyl
+            "37" => Some(42.046950),   // Trimethyl
+            "214" => Some(144.102063), // iTRAQ4plex
+            "259" => Some(8.014199),   // Label:13C(6)15N(2)
+            "267" => Some(10.008269),  // Label:13C(6)15N(4)
+            "730" => Some(304.205360), // iTRAQ8plex
+            "737" => Some(229.162932), // TMT6plex
+            _ => None,
+        };
+    }
+    named_modification_mass(name)
+}
+
+struct ParsedPeptide {
+    residues: Vec<f64>,
+    n_term: f64,
+    c_term: f64,
+}
+
 /// Parse the pyopenms AASequence syntax produced by the Python command.
-fn parse_peptide(sequence: &str) -> Result<Vec<f64>> {
+///
+/// Supports residue modifications (`M(Oxidation)`), N-terminal modifications
+/// (`(Acetyl)PEPTIDEK` / `.(Acetyl)PEPTIDEK`) and C-terminal modifications
+/// (`PEPTIDEK.(Amidated)`), plus nested modification names.
+fn parse_peptide(sequence: &str) -> Result<ParsedPeptide> {
     let chars: Vec<char> = sequence.chars().collect();
-    let mut residues: Vec<f64> = Vec::new();
+    let mut parsed = ParsedPeptide {
+        residues: Vec::new(),
+        n_term: 0.0,
+        c_term: 0.0,
+    };
+    let mut terminal_marker = false;
     let mut i = 0usize;
     while i < chars.len() {
         let ch = chars[i];
+        if ch == '.' {
+            if terminal_marker {
+                anyhow::bail!("invalid terminal modification marker in {sequence}");
+            }
+            terminal_marker = true;
+            i += 1;
+            continue;
+        }
         if ch == '(' {
+            let mut depth = 1usize;
             let start = i + 1;
             let mut end = start;
-            while end < chars.len() && chars[end] != ')' {
+            while end < chars.len() {
+                match chars[end] {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
                 end += 1;
             }
-            if end >= chars.len() || residues.is_empty() {
-                anyhow::bail!("invalid peptide modification in {sequence}");
+            if end >= chars.len() {
+                anyhow::bail!("unclosed modification in {sequence}");
             }
             let modification: String = chars[start..end].iter().collect();
             let shift = if let Some(rest) = modification.strip_prefix('+') {
@@ -482,32 +564,48 @@ fn parse_peptide(sequence: &str) -> Result<Vec<f64>> {
                     .parse::<f64>()
                     .with_context(|| format!("invalid modification {modification}"))?
             } else {
-                named_modification_mass(&modification).ok_or_else(|| {
+                modification_mass(&modification).ok_or_else(|| {
                     anyhow::anyhow!("unknown modification {modification} in {sequence}")
                 })?
             };
-            let last = residues.last_mut().expect("checked non-empty");
-            *last += shift;
+            if parsed.residues.is_empty() {
+                parsed.n_term += shift;
+            } else if terminal_marker {
+                parsed.c_term += shift;
+            } else if let Some(last) = parsed.residues.last_mut() {
+                *last += shift;
+            }
+            terminal_marker = false;
             i = end + 1;
             continue;
         }
+        if terminal_marker {
+            anyhow::bail!("terminal modification marker without a modification in {sequence}");
+        }
         let mass = residue_mass(ch)
             .ok_or_else(|| anyhow::anyhow!("unknown amino acid {ch} in peptide {sequence}"))?;
-        residues.push(mass);
+        parsed.residues.push(mass);
         i += 1;
     }
-    if residues.is_empty() {
+    if parsed.residues.is_empty() {
         anyhow::bail!("empty peptide");
     }
-    Ok(residues)
+    if terminal_marker {
+        anyhow::bail!("trailing terminal modification marker in {sequence}");
+    }
+    Ok(parsed)
 }
 
 /// Predict the same peak list as `_predict_ms2_spectrum` in Python.
 fn predict_ms2(peptide: &str, size: usize) -> Result<Vec<PredictedPeak>> {
-    let residues = parse_peptide(peptide)?;
+    let ParsedPeptide {
+        residues,
+        n_term,
+        c_term,
+    } = parse_peptide(peptide)?;
     let n = residues.len();
     let mut peaks: Vec<PredictedPeak> = Vec::with_capacity(2 * n + 1);
-    let mut prefix = 0.0;
+    let mut prefix = n_term;
     for (index, mass) in residues.iter().enumerate().take(n.saturating_sub(1)) {
         prefix += mass;
         peaks.push(PredictedPeak {
@@ -517,7 +615,7 @@ fn predict_ms2(peptide: &str, size: usize) -> Result<Vec<PredictedPeak>> {
             pos: (index + 1) as i64,
         });
     }
-    let mut suffix = 0.0;
+    let mut suffix = c_term;
     for (offset, mass) in residues.iter().rev().enumerate().take(n.saturating_sub(1)) {
         suffix += mass;
         peaks.push(PredictedPeak {
@@ -527,7 +625,7 @@ fn predict_ms2(peptide: &str, size: usize) -> Result<Vec<PredictedPeak>> {
             pos: (offset + 1) as i64,
         });
     }
-    let total: f64 = residues.iter().sum();
+    let total: f64 = residues.iter().sum::<f64>() + n_term + c_term;
     let precursor = total + H2O + PROTON;
     peaks.push(PredictedPeak {
         mz: precursor - H2O,
@@ -644,6 +742,22 @@ fn load_spectra(path: &Path, required: &HashSet<i64>) -> Result<HashMap<i64, Vec
         // matching pyopenms' SpectrumLookup map assignment.
         spectra.insert(scan, peaks);
     }
+    let mut missing: Vec<i64> = required
+        .iter()
+        .filter(|scan| !spectra.contains_key(scan))
+        .copied()
+        .collect();
+    if !missing.is_empty() {
+        missing.sort_unstable();
+        let preview: Vec<String> = missing.iter().take(5).map(i64::to_string).collect();
+        logging::warning(&format!(
+            "{} requested scan(s) were not found in {} (first: {}); the mzML may use \
+             unsupported compression or have stopped early",
+            missing.len(),
+            path.display(),
+            preview.join(", ")
+        ));
+    }
     Ok(spectra)
 }
 
@@ -741,8 +855,20 @@ fn process_row(
     };
     let cache_key = (peptide.clone(), length);
     if !prediction_cache.contains_key(&cache_key) {
-        let predicted = predict_ms2(&peptide, length)?;
-        prediction_cache.insert(cache_key.clone(), predicted);
+        match predict_ms2(&peptide, length) {
+            Ok(predicted) => {
+                prediction_cache.insert(cache_key.clone(), predicted);
+            }
+            Err(err) => {
+                // pyopenms parses every modification it knows; for anything we
+                // cannot resolve, skip the row with a warning instead of
+                // aborting a whole multi-thousand-row run.
+                logging::warning(&format!(
+                    "skipping peptide {peptide:?} (scan {scan}): {err:#}"
+                ));
+                return Ok(metrics);
+            }
+        }
     }
     let predicted = prediction_cache.get(&cache_key).expect("inserted above");
     let matched = match_peaks(
@@ -773,7 +899,9 @@ fn process_row(
     }
     metrics.status = "checked";
 
-    let mut support_intensity = 0f64;
+    // Python accumulates into the pandas float64 column by adding
+    // ``np.float32`` values, so each partial sum is rounded to float32.
+    let mut support_intensity = 0f32;
     let mut support_ions = String::new();
     let mut ions_support = "NO";
     for ion in &matched {
@@ -781,15 +909,15 @@ fn process_row(
             || (ion.kind == b'y' && ion.pos > length as i64 - position);
         if supports {
             ions_support = "YES";
-            support_intensity += ion.intensity as f64;
+            support_intensity += ion.intensity;
             support_ions.push(',');
             support_ions.push_str(&ion.ion);
         }
     }
     metrics.ions_support = ions_support;
     metrics.support_ions = support_ions;
-    metrics.sum_support = Some(support_intensity);
-    if support_intensity < median_intensity as f64 {
+    metrics.sum_support = Some(support_intensity as f64);
+    if support_intensity < median_intensity {
         metrics.ions_support = "NO";
     }
 
@@ -1236,5 +1364,37 @@ mod tests {
         let values: Vec<f32> = (0..1000).map(|i| ((i * 37) % 997) as f32 * 13.25).collect();
         let sum = npy_pairwise_sum_f32(&values);
         assert_eq!(sum, 6_580_175.0);
+    }
+
+    fn peak_mz(peaks: &[PredictedPeak], ion: &str) -> f64 {
+        peaks
+            .iter()
+            .find(|peak| peak.ion == ion)
+            .unwrap_or_else(|| panic!("missing {ion}"))
+            .mz
+    }
+
+    #[test]
+    fn terminal_and_unimod_modifications_are_accepted() {
+        let plain = predict_ms2("PEPTIDEK", 8).unwrap();
+        let n_term = predict_ms2("(Acetyl)PEPTIDEK", 8).unwrap();
+        let n_term_dot = predict_ms2(".(Acetyl)PEPTIDEK", 8).unwrap();
+        let c_term = predict_ms2("PEPTIDEK.(Amidated)", 8).unwrap();
+        let tmt = predict_ms2("PEPTIDEK(TMT6plex)", 8).unwrap();
+        let unimod = predict_ms2("PEPTIDEK(UniMod:737)", 8).unwrap();
+        assert!((peak_mz(&n_term, "b1") - peak_mz(&plain, "b1") - 42.010565).abs() < 1e-9);
+        assert!((peak_mz(&n_term, "y1") - peak_mz(&plain, "y1")).abs() < 1e-9);
+        assert!((peak_mz(&n_term_dot, "b1") - peak_mz(&n_term, "b1")).abs() < 1e-9);
+        assert!((peak_mz(&c_term, "y1") - peak_mz(&plain, "y1") + 0.984016).abs() < 1e-9);
+        assert!((peak_mz(&c_term, "b1") - peak_mz(&plain, "b1")).abs() < 1e-9);
+        assert!((peak_mz(&tmt, "y1") - peak_mz(&plain, "y1") - 229.162932).abs() < 1e-9);
+        assert!((peak_mz(&unimod, "y1") - peak_mz(&tmt, "y1")).abs() < 1e-9);
+    }
+
+    #[test]
+    fn nested_modification_names_are_parsed() {
+        assert!(predict_ms2("M(Oxidation)K", 2).is_ok());
+        assert!(predict_ms2("M(Foo(Bar))K", 2).is_err());
+        assert!(parse_peptide("PEPTIDEK").is_ok());
     }
 }

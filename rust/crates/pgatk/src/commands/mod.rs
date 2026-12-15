@@ -17,6 +17,7 @@ pub mod ensembl_check;
 pub mod ensembl_common;
 pub mod ensembl_downloader;
 pub mod export_fasta;
+mod fasta_key;
 pub mod gencode_downloader;
 pub mod gffread;
 pub mod gnomad_downloader;

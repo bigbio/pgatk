@@ -105,6 +105,7 @@ struct Downloader<'a> {
     output: String,
     release_prefix: String,
     url_file: Option<std::fs::File>,
+    force: bool,
     _marker: std::marker::PhantomData<&'a ()>,
 }
 
@@ -129,7 +130,7 @@ impl<'a> Downloader<'a> {
             }
             return Some(path);
         }
-        download_file(url, &path, file, false)
+        download_file(url, &path, file, self.force)
     }
 
     fn pep(&mut self, species: &mut Species, grch37: bool) -> Vec<Option<String>> {
@@ -474,6 +475,7 @@ pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
         output: output.clone(),
         release_prefix,
         url_file,
+        force: args.force,
         _marker: std::marker::PhantomData,
     };
 

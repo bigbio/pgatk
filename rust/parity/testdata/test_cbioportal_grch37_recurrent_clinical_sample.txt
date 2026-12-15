@@ -1,0 +1,3 @@
+SAMPLE_ID	CANCER_TYPE
+TCGA-3C-AAAU-01	Breast Cancer
+TCGA-X-XXXX-01	Lung Cancer

@@ -957,10 +957,20 @@ fn enumerate_group(
     combinations: &mut IndexMap<Vec<String>, Combination>,
     sample_id: &str,
 ) -> Result<()> {
+    // Hard ceiling so variant-dense genes cannot exhaust memory even when the
+    // caller asks for `--max-alterations 8`.
+    const MAX_COMBINATIONS: usize = 100_000;
     if chosen.len() >= 2 {
         let edits: Vec<&AlterationRow> = chosen.iter().map(|&i| alterations[i]).collect();
         let sequence = apply_edits(protein, &edits)?;
         let ids: Vec<String> = edits.iter().map(|a| a.alteration_id.clone()).collect();
+        if !combinations.contains_key(&ids) && combinations.len() >= MAX_COMBINATIONS {
+            anyhow::bail!(
+                "more than {MAX_COMBINATIONS} protein combinations for {}; \
+                 lower --max-alterations or split the graph by sample",
+                edits[0].protein_id
+            );
+        }
         combinations
             .entry(ids.clone())
             .and_modify(|c| {

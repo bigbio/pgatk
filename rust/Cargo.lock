@@ -1329,6 +1329,7 @@ dependencies = [
  "mzdata-param",
  "mzpeaks",
  "num-traits",
+ "numpress-rs",
  "thiserror",
 ]
 
@@ -1426,6 +1427,12 @@ dependencies = [
  "autocfg",
  "libm",
 ]
+
+[[package]]
+name = "numpress-rs"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "946aff86b57fa697da00db24358cbc55d4afab1790df88f1f185a32d640db79d"
 
 [[package]]
 name = "once_cell"

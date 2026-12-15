@@ -10,7 +10,7 @@ databases.
 
 ```bash
 docker pull ghcr.io/bigbio/pgatk:latest
-docker run --rm ghcr.io/bigbio/pgatk:latest --help
+docker run --rm ghcr.io/bigbio/pgatk:latest pgatk --help
 ```
 
 See the [Installation](installation.md) page for Docker and source builds.

@@ -19,7 +19,9 @@ fn main() -> ExitCode {
             ExitCode::from(if err.use_stderr() { 2 } else { 0 })
         }
         Err(RunError::Command(err)) => {
-            eprintln!("Error: {err:#}");
+            let message = format!("{err:#}");
+            let message = message.strip_prefix("error: ").unwrap_or(&message);
+            eprintln!("Error: {message}");
             ExitCode::from(1)
         }
     }

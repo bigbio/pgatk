@@ -55,5 +55,6 @@ ENV LC_ALL=C.UTF-8 \
 USER pgatk
 WORKDIR /data
 
-ENTRYPOINT ["pgatk"]
-CMD ["--help"]
+# No fixed ENTRYPOINT: Nextflow/nf-core run `/bin/bash -ue .command.sh` inside
+# the image and need direct access to pgatk, gffread and bedtools.
+CMD ["pgatk", "--help"]

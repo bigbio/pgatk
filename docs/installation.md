@@ -16,7 +16,7 @@ The GHCR image contains the pure Rust `pgatk` binary plus `gffread` and
 
 ```bash
 docker pull ghcr.io/bigbio/pgatk:<tag>
-docker run --rm ghcr.io/bigbio/pgatk:<tag> --help
+docker run --rm ghcr.io/bigbio/pgatk:<tag> pgatk --help
 ```
 
 For reproducible runs, prefer a release tag over `latest`. The image is built

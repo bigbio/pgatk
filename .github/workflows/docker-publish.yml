@@ -82,8 +82,8 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           IMAGE="$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | head -n 1)"
-          docker run --rm "$IMAGE" --version
-          docker run --rm "$IMAGE" export-fasta --help >/dev/null
-          docker run --rm --entrypoint gffread "$IMAGE" --version
-          docker run --rm --entrypoint bedtools "$IMAGE" --version
-          docker run --rm "$IMAGE" gencode-downloader --help >/dev/null
+          docker run --rm "$IMAGE" pgatk --version
+          docker run --rm "$IMAGE" pgatk export-fasta --help >/dev/null
+          docker run --rm "$IMAGE" gffread --version
+          docker run --rm "$IMAGE" bedtools --version
+          docker run --rm "$IMAGE" pgatk gencode-downloader --help >/dev/null

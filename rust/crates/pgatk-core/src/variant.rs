@@ -111,6 +111,12 @@ pub fn get_altseq(
             } else {
                 nc_index + (var_pos - feature.start) - phase
             };
+            // A variant in the 5' partial codon precedes the translated
+            // sequence. Slicing with a negative index would wrap around and
+            // duplicate protein sequence, so report no alternate protein.
+            if var_index_in_cds < 0 {
+                return (ref_seq, Vec::new());
+            }
             let var_end_genomic = var_pos + ref_allele.len() as i64 - 1;
             let exonic_ref_len = var_end_genomic.min(feature.end) - var_pos + 1;
             let c = exonic_ref_len.max(0);
@@ -246,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn partial_codon_boundary_matches_python() {
+    fn partial_codon_boundary_variants_are_skipped() {
         let f = [FeatureRegion {
             start: 3,
             end: 14,
@@ -254,14 +260,15 @@ mod tests {
             phase: 2,
         }];
         let cds = [3, 14];
-        // Values from pgatk.toolbox.vcf_utils.get_altseq: Python clamps slice
-        // bounds instead of treating an out-of-range index as "no variant".
+        // A phase-2 CDS starting at 3 leaves the first two bases in the 5'
+        // partial codon. Variants starting there have no translated protein;
+        // Python's negative slice wrapped around and duplicated the sequence.
         let (r, a) = get_altseq(b"NNATGAAATTTCCC", b"A", b"G", 3, "+", &f, &cds);
         assert_eq!(r, b"ATGAAATTTCCC");
-        assert_eq!(a, b"ATGAAATTTCGC");
-        let (r, a) = get_altseq(b"NNATGAAATTTCCC", b"A", b"G", 4, "+", &f, &cds);
+        assert!(a.is_empty());
+        let (r, a) = get_altseq(b"NNATGAAATTTCCC", b"T", b"C", 4, "+", &f, &cds);
         assert_eq!(r, b"ATGAAATTTCCC");
-        assert_eq!(a, b"ATGAAATTTCCGATGAAATTTCCC");
+        assert!(a.is_empty());
     }
 
     #[test]

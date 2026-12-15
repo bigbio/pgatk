@@ -154,6 +154,39 @@ fn load_gff_features(
     }
 }
 
+/// Header/protein pairs for one split group, in first-seen order.
+type GroupEntries = Vec<(String, String)>;
+/// Split groups in first-seen order, each with its deduplicated entries.
+type GroupedMutations = HashMap<String, GroupEntries>;
+
+/// Build per-group FASTA entries from all translation results.
+///
+/// Duplicate headers win last, matching the Python dict assignment, but every
+/// group that observed the header keeps an entry. The group and header order
+/// follow first insertion, as Python dicts do.
+fn collect_groups<'a, I>(results: I) -> (Vec<String>, GroupedMutations)
+where
+    I: IntoIterator<Item = (&'a str, Option<&'a str>, &'a str)>,
+{
+    let mut group_order: Vec<String> = Vec::new();
+    let mut group_mutations: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    for (header, group, prot) in results {
+        let Some(group) = group else {
+            continue;
+        };
+        if !group_order.iter().any(|existing| existing == group) {
+            group_order.push(group.to_string());
+        }
+        let entries = group_mutations.entry(group.to_string()).or_default();
+        if let Some(existing) = entries.iter_mut().find(|(name, _)| name == header) {
+            existing.1 = prot.to_string();
+        } else {
+            entries.push((header.to_string(), prot.to_string()));
+        }
+    }
+    (group_order, group_mutations)
+}
+
 pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
     let graph_out = args.graph_out.clone();
     let yaml = config::load_config("cbioportal", args.config_file.as_deref().map(Path::new))?;
@@ -817,8 +850,15 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
     // Phase 3: write.
     let mut main_order: Vec<String> = Vec::new();
     let mut main_mutations: HashMap<String, String> = HashMap::new();
-    let mut group_order: Vec<String> = Vec::new();
-    let mut group_mutations: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let (group_order, group_mutations) = if split_by_filter_column {
+        collect_groups(
+            results
+                .iter()
+                .map(|r| (r.header.as_str(), r.group.as_deref(), r.prot.as_str())),
+        )
+    } else {
+        (Vec::new(), HashMap::new())
+    };
     let mut graph = graph_out.as_ref().map(|_| GraphBuilder::new());
     // Duplicate headers: keep the last result (the flat FASTA contract) and write
     // the graph entry from the same result so both outputs agree.
@@ -857,19 +897,6 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
             )?;
         }
         main_mutations.insert(result.header.clone(), result.prot.clone());
-        if split_by_filter_column {
-            if let Some(g) = result.group.clone() {
-                if !group_order.iter().any(|x| x == &g) {
-                    group_order.push(g.clone());
-                }
-                let list = group_mutations.entry(g).or_default();
-                if let Some(existing) = list.iter_mut().find(|(h, _)| h == &result.header) {
-                    existing.1 = result.prot.clone();
-                } else {
-                    list.push((result.header.clone(), result.prot.clone()));
-                }
-            }
-        }
     }
 
     let mut out = BufWriter::new(File::create(&output_file)?);
@@ -910,4 +937,53 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_groups;
+
+    #[test]
+    fn recurring_mutation_is_kept_in_every_group() {
+        let (order, groups) = collect_groups([
+            ("cbiomut:tx:EP300:R1Q:missense", Some("BRCA"), "R1Q"),
+            ("cbiomut:tx:EP300:R1Q:missense", Some("LUAD"), "R1Q"),
+            ("cbiomut:tx:TP53:R2Q:missense", Some("BRCA"), "R2Q"),
+        ]);
+        assert_eq!(order, ["BRCA", "LUAD"]);
+        assert_eq!(
+            groups["BRCA"],
+            [
+                (
+                    "cbiomut:tx:EP300:R1Q:missense".to_string(),
+                    "R1Q".to_string()
+                ),
+                (
+                    "cbiomut:tx:TP53:R2Q:missense".to_string(),
+                    "R2Q".to_string()
+                ),
+            ]
+        );
+        assert_eq!(
+            groups["LUAD"],
+            [(
+                "cbiomut:tx:EP300:R1Q:missense".to_string(),
+                "R1Q".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn recurring_mutation_uses_the_last_protein_per_group() {
+        let (_, groups) = collect_groups([
+            ("header", Some("BRCA"), "first"),
+            ("header", Some("LUAD"), "other"),
+            ("header", Some("BRCA"), "last"),
+        ]);
+        assert_eq!(groups["BRCA"], [("header".to_string(), "last".to_string())]);
+        assert_eq!(
+            groups["LUAD"],
+            [("header".to_string(), "other".to_string())]
+        );
+    }
 }

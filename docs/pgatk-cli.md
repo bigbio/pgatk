@@ -81,6 +81,7 @@ Usage: pgatk ensembl-downloader [OPTIONS]
     --generate-transcripts          Run gffread after download to produce transcripts.fa
                                     with CDS= headers (requires gffread in PATH and
                                     the genome assembly; no effect with --skip_gtf)
+    --force                         Re-download files that already exist
     -h, --help                      Show this message and exit.
 ```
 

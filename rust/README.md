@@ -23,7 +23,7 @@ Current equivalence evidence (all byte-for-byte):
 
 | Comparison | Result |
 |---|---|
-| Rust binary vs Python goldens (all commands, including downloader URL-file mode) | 26/26 |
+| Rust binary vs Python goldens (all commands, including downloader URL-file mode) | 28/28 |
 | Rust `--graph-out` + `export-fasta` vs Python goldens | 5/5 |
 | Normal outputs with `--graph-out` enabled vs flat goldens | unchanged |
 

@@ -20,7 +20,7 @@
 
 ```bash
 docker pull ghcr.io/bigbio/pgatk:latest
-docker run --rm ghcr.io/bigbio/pgatk:latest --help
+docker run --rm ghcr.io/bigbio/pgatk:latest pgatk --help
 ```
 
 The published image is a pure Rust binary with `gffread` and `bedtools`;

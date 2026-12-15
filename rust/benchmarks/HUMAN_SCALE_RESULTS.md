@@ -62,8 +62,9 @@ file size; the Python baseline loads the complete `MSExperiment`.
   `377f0f0aceb8ada9...`).
 - ClinVar 200k outputs are byte-identical to Python:
   `79b87f591772cf94b8dda4c85ebee53a0ecfecb71672f0166b174b0343c30cf4`.
-- The parity suite remains 25/25 flat FASTA, 5/5 graph export and 24/24
-  Python-bridge cases.
+- The parity suite is 28/28 flat FASTA and 5/5 graph export. The frozen
+  goldens include a GENCODE pipe-header FASTA and a cBioPortal case with one
+  mutation recurring in two sample groups.
 
 ## Reproduce
 
