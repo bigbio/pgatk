@@ -946,7 +946,7 @@ fn float_text(value: f64) -> String {
         .split_once('e')
         .and_then(|(_, exp)| exp.parse().ok())
         .unwrap_or(0);
-    if exponent < -4 || exponent > 15 {
+    if !(-4..=15).contains(&exponent) {
         for significant in 1..=17i32 {
             let candidate = format!("{:.*e}", significant as usize - 1, value);
             if candidate
@@ -1219,6 +1219,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::excessive_precision)]
     fn float_text_matches_python_repr() {
         assert_eq!(float_text(557255.09814453125), "557255.0981445312");
         assert_eq!(float_text(837668.26611328125), "837668.2661132812");
