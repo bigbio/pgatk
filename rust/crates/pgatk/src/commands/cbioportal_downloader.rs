@@ -283,6 +283,7 @@ fn mutation_to_row(m: &serde_json::Value) -> Vec<String> {
         String::new(),
         String::new(),
         String::new(),
+        String::new(),
         val_status,
         mut_status,
         String::new(),

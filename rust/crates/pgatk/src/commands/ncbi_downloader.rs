@@ -108,19 +108,13 @@ pub fn run(args: NcbiDownloaderArgs) -> Result<()> {
     if args.generate_transcripts {
         let out = output_dir.join("transcripts.fa");
         println!("Running gffread to generate transcripts.fa ({build}) ...");
-        if let Err(e) = gffread::generate_transcripts(&genome, &gff, &out) {
-            eprintln!("Error: {e}");
-            std::process::exit(1);
-        }
+        gffread::generate_transcripts(&genome, &gff, &out)?;
         println!("Transcripts written to {}", out.display());
     }
     if args.generate_cds {
         let out = output_dir.join("refseq_cds.fa");
         println!("Running gffread to generate refseq_cds.fa ({build}) ...");
-        if let Err(e) = gffread::generate_cds(&genome, &gff, &out) {
-            eprintln!("Error: {e}");
-            std::process::exit(1);
-        }
+        gffread::generate_cds(&genome, &gff, &out)?;
         println!("CDS FASTA written to {}", out.display());
     }
     Ok(())

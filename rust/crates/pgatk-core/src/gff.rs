@@ -817,7 +817,8 @@ NC_1\tsrc\tCDS\t15\t90\t.\t+\t0\tID=cds-P;Parent=rna-T.1
 
     #[test]
     fn matches_gffutils_on_testdata_gtf() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../pgatk/testdata/test.gtf");
+        let src =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../rust/parity/testdata/test.gtf");
         let dir = tempfile::tempdir().unwrap();
         let copy = dir.path().join("test.gtf");
         std::fs::copy(&src, &copy).unwrap();

@@ -1,8 +1,6 @@
 .git
 .github
 docs
-pgatk/testdata
-pgatk/tests
 **/__pycache__
 **/*.py[cod]
 .pytest_cache
@@ -15,4 +13,3 @@ dist
 rust/target
 rust/parity
 rust/.cargo
-rust/crates/pgatk-python/dist

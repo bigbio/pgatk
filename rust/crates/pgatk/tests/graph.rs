@@ -9,7 +9,7 @@ use tempfile::tempdir;
 
 fn testdata(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../pgatk/testdata")
+        .join("../../../rust/parity/testdata")
         .join(name)
 }
 

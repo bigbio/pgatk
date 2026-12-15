@@ -87,3 +87,30 @@ python rust/benchmarks/human_scale.py \
 `vcf-to-proteindb` comparison on a VEP/CSQ-annotated VCF; it is not included in
 the table above because no multi-million-record annotated VCF was available on
 this machine.
+
+## Downloaders
+
+Local HTTP fixtures use real downloaded file content (GENCODE GTF/genome,
+gnomAD BGZF, NCBI RefSeq/ClinVar, Ensembl yeast FASTA/GTF) to remove internet
+variance; cBioPortal uses the live public API. File trees and SHA-256 hashes
+are identical for every command unless noted.
+
+| Workload | Rust | Python baseline | Speed-up |
+|---|---|---|---|
+| `gencode-downloader`, real GTF + genome | **0.06 s / 7 MB** | 0.26 s / 23 MB | 4.3x |
+| `gnomad-vcf-downloader`, real chrY BGZF + tbi | **0.03 s / 7 MB** | 0.24 s / 24 MB | 8.0x |
+| `ncbi-downloader`, real RefSeq + ClinVar files | **0.06 s / 7 MB** | 0.26 s / 24 MB | 4.3x |
+| `ensembl-downloader`, real yeast protein + GTF | **0.01 s / 8 MB** | 1.35 s / 185 MB | 135x |
+| `cbioportal-downloader`, live `laml_tcga_pan_can_atlas_2018` | **10.96 s / 50 MB** | 11.20 s / 210 MB | 1.02x |
+| `cosmic-downloader`, scripted API + signed tar (mock) | **<0.01 s / 8 MB** | 1.28 s / 185 MB | parity |
+
+The Python Ensembl number includes its REST rate-limiter and Python startup;
+the download itself is small. The real gnomAD/GENCODE servers were not
+reachable at usable bandwidth from this host, so those rows use a loopback
+HTTP server serving the actual file bytes. cBioPortal is a real API download.
+
+COSMIC's authenticated scripted download was exercised against a local mock
+that returns the same JSON `url` -> signed-tar flow, including extraction; the
+resulting files match Python byte-for-byte. No real COSMIC credentials are
+available on this machine, so the live Sanger service was not contacted. Its
+URL-file mode is covered by the frozen `cosmic_downloader_urlfile` golden.

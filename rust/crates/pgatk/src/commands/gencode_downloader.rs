@@ -11,7 +11,13 @@ const BASE: &str = "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/re
 const GENOME: &str = "GRCh38.primary_assembly.genome.fa.gz";
 
 pub fn run(args: GencodeDownloaderArgs) -> Result<()> {
-    let base = format!("{BASE}{}/", args.release);
+    let base_template = std::env::var("PGATK_GENCODE_BASE").unwrap_or_else(|_| BASE.to_string());
+    let base = format!(
+        "{}/",
+        base_template
+            .replace("{release}", &args.release.to_string())
+            .trim_end_matches('/')
+    );
     let output_dir = PathBuf::from(&args.output_dir);
     std::fs::create_dir_all(&output_dir)?;
 
@@ -52,12 +58,7 @@ pub fn run(args: GencodeDownloaderArgs) -> Result<()> {
         let gtf = output_dir.join(format!("gencode.v{}.annotation.gtf.gz", args.release));
         let output_fasta = output_dir.join("transcripts.fa");
         println!("Running gffread to generate transcripts.fa with CDS= headers ...");
-        if let Err(e) =
-            gffread::generate_transcripts(Path::new(&genome), Path::new(&gtf), &output_fasta)
-        {
-            eprintln!("Error: {e}");
-            std::process::exit(1);
-        }
+        gffread::generate_transcripts(Path::new(&genome), Path::new(&gtf), &output_fasta)?;
         println!("Transcripts written to {}", output_fasta.display());
     }
     Ok(())

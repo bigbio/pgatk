@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Create the lightweight environment used to run the frozen-golden parity suite
-# and the PyO3 bridge. The historical Python oracle is not installed here; see
-# ORACLE.md for regenerating golden files from the pre-cleanup revision.
+# Create the lightweight environment used to run the frozen-golden parity suite.
+# The historical Python oracle is not installed here; see ORACLE.md for
+# regenerating golden files from the pre-cleanup revision.
 set -euo pipefail
 
 PARITY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,13 +18,6 @@ uv venv --python "${PYTHON_BIN}" "${VENV}"
 # shellcheck disable=SC1091
 source "${VENV}/bin/activate"
 
-echo "==> Installing parity tooling"
-uv pip install "setuptools<81" wheel "click==8.1.7"
-
-echo "==> Installing pgatk (editable, downloaders only)"
-uv pip install --no-build-isolation --no-deps -e "${REPO_ROOT}"
-
 echo
 echo "Parity environment ready:"
 echo "  ${VENV}/bin/python"
-"${VENV}/bin/python" -c "import click; print('click', click.__version__)"

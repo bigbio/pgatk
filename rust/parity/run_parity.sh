@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Rust binary and compare its outputs against the Python golden files.
+# Build the Rust binary and compare its outputs against the frozen golden files.
 set -euo pipefail
 
 PARITY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,10 +18,3 @@ echo "==> Flat FASTA parity"
 
 echo "==> Graph -> FASTA export parity"
 "${PARITY_DIR}/.venv/bin/python" "${PARITY_DIR}/graph_export_parity.py" --binary "${REPO_ROOT}/rust/target/debug/pgatk" "$@"
-
-if "${PARITY_DIR}/.venv/bin/python" -c "import pgatk_python" >/dev/null 2>&1; then
-  echo "==> Python CLI -> Rust bridge parity"
-  "${PARITY_DIR}/.venv/bin/python" "${PARITY_DIR}/rust_bridge_parity.py" "$@"
-else
-  echo "==> PyO3 bridge parity skipped (run rust/parity/build_bindings.sh to enable)"
-fi

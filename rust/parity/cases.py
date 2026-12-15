@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-TESTDATA = "pgatk/testdata"
-CONFIG = "pgatk/config"
+TESTDATA = "rust/parity/testdata"
+CONFIG = "rust/parity/config"
 FIXTURES = "rust/parity/fixtures"
 
 

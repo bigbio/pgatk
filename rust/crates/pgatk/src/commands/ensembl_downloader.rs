@@ -351,8 +351,7 @@ fn generate_transcripts(genome_fna: &Path, gtf_file: &Path, output_fasta: &Path)
 
 pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
     if args.taxonomy.is_none() && args.ensembl_name.is_none() {
-        eprintln!("Error: Either --taxonomy or --ensembl_name is required.");
-        std::process::exit(2);
+        bail!("Either --taxonomy or --ensembl_name is required.");
     }
 
     let yaml = config::load_config(
@@ -458,7 +457,7 @@ pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
                 for s in &species_list {
                     println!("Taxonomy {} --- {}", s.taxon_id, s.common_name);
                 }
-                std::process::exit(14);
+                bail!("Taxonomy -- {taxon} not found in the ensembl taxonomies");
             }
         }
     }
@@ -558,14 +557,12 @@ pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
             gtf_files.sort();
             genome_files.sort();
             if genome_files.is_empty() {
-                eprintln!(
-                    "Error: no genome FASTA (*.dna_sm.toplevel.fa.gz) found in {output}. Re-run without --skip_dna to download the genome assembly."
+                bail!(
+                    "no genome FASTA (*.dna_sm.toplevel.fa.gz) found in {output}. Re-run without --skip_dna to download the genome assembly."
                 );
-                std::process::exit(1);
             }
             if gtf_files.is_empty() {
-                eprintln!("Error: no GTF file found in {output}.");
-                std::process::exit(1);
+                bail!("no GTF file found in {output}.");
             }
             let mut genome_map: HashMap<String, PathBuf> = HashMap::new();
             for gf in &genome_files {
@@ -605,10 +602,7 @@ pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
                     "Running gffread to generate {} ...",
                     out_fasta.file_name().unwrap_or_default().to_string_lossy()
                 );
-                if let Err(e) = generate_transcripts(&genome, gtf, &out_fasta) {
-                    eprintln!("Error: {e}");
-                    std::process::exit(1);
-                }
+                generate_transcripts(&genome, gtf, &out_fasta)?;
                 println!("Transcripts written to {}", out_fasta.display());
             }
         }

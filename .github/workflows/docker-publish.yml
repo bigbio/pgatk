@@ -8,12 +8,8 @@ on:
     paths:
       - "Dockerfile"
       - ".dockerignore"
-      - "pyproject.toml"
-      - "requirements.txt"
-      - "MANIFEST.in"
       - "README.md"
       - "LICENSE.txt"
-      - "pgatk/**"
       - "rust/**"
       - ".github/workflows/docker-publish.yml"
 
@@ -90,4 +86,4 @@ jobs:
           docker run --rm "$IMAGE" export-fasta --help >/dev/null
           docker run --rm --entrypoint gffread "$IMAGE" --version
           docker run --rm --entrypoint bedtools "$IMAGE" --version
-          docker run --rm --entrypoint pip "$IMAGE" check
+          docker run --rm "$IMAGE" gencode-downloader --help >/dev/null

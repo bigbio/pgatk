@@ -1,12 +1,9 @@
 # pgatk -- ProteoGenomics Analysis Toolkit
 
-![Python application](https://github.com/bigbio/pgatk/workflows/Python%20application/badge.svg)
 [![install with bioconda](https://img.shields.io/badge/install%20with-bioconda-brightgreen.svg?style=flat)](http://bioconda.github.io/recipes/pgatk/README.html)
 [![Codacy Badge](https://app.codacy.com/project/badge/Grade/f6d030fd7d69413987f7265a01193324)](https://www.codacy.com/gh/bigbio/pgatk/dashboard?utm_source=github.com&amp;utm_medium=referral&amp;utm_content=bigbio/pgatk&amp;utm_campaign=Badge_Grade)
-[![PyPI version](https://badge.fury.io/py/pgatk.svg)](https://badge.fury.io/py/pgatk)
-![PyPI - Downloads](https://img.shields.io/pypi/dm/pgatk)
 
-**pgatk** is a proteogenomics toolkit that combines a Python downloader layer with a Rust core for data generation and translation. It downloads, translates, and combines variant and non-canonical sequences from multiple genomic sources into search-ready FASTA databases compatible with all major proteomics search engines.
+**pgatk** is a Rust proteogenomics toolkit. It downloads, translates, and combines variant and non-canonical sequences from multiple genomic sources into search-ready FASTA databases compatible with all major proteomics search engines.
 
 ## Key Features
 
@@ -20,27 +17,22 @@
 
 ## Installation
 
-### pip (recommended)
+### Docker (recommended)
 
 ```bash
-pip install pgatk
+docker pull ghcr.io/bigbio/pgatk:latest
+docker run --rm ghcr.io/bigbio/pgatk:latest --help
 ```
 
-The pip package provides the network downloaders. Data generation,
-translation and `spectrumai` are implemented in Rust and require either the
-standalone binary:
+### Build from source
 
 ```bash
-cd rust
+git clone https://github.com/bigbio/pgatk.git
+cd pgatk/rust
 cargo build --release
 ./target/release/pgatk --help
-```
-
-or the `pgatk_python` extension used by the Python CLI:
-
-```bash
-cd rust/crates/pgatk-python
-maturin develop --release
+# or install into ~/.cargo/bin:
+cargo install --path crates/pgatk --locked
 ```
 
 ### Bioconda
@@ -49,26 +41,9 @@ maturin develop --release
 conda install -c bioconda pgatk
 ```
 
-### Docker
-
-The published image includes the Python downloaders, the Rust core,
-`gffread`, and `bedtools`:
-
-```bash
-docker pull ghcr.io/bigbio/pgatk:latest
-docker run --rm ghcr.io/bigbio/pgatk:latest --help
-```
-
-Use a release tag (for example `0.0.27`) for reproducible runs. The image is
-built for `linux/amd64`.
-
-### From source
-
-```bash
-git clone https://github.com/bigbio/pgatk.git
-cd pgatk
-pip install .
-```
+The published image is a pure Rust binary with `gffread` and `bedtools`;
+use a release tag (for example `0.0.27`) for reproducible runs. It is built for
+`linux/amd64`.
 
 ## Quick Start
 
@@ -169,20 +144,13 @@ Detailed end-to-end workflows are available in [docs/use-cases.md](docs/use-case
 ## Project Structure
 
 ```
-pgatk/
-├── commands/           # Python downloader commands
-├── ensembl/            # ENSEMBL downloader
-├── cgenomes/           # COSMIC and cBioPortal downloaders
-├── clinvar/            # NCBI/ClinVar downloader
-├── gnomad/             # GENCODE and gnomAD downloaders
-├── proteogenomics/     # legacy package namespace
-├── config/             # YAML configuration files
-└── toolbox/            # shared utilities
 rust/
-├── crates/pgatk/       # Rust CLI and generation/translation commands
+├── crates/pgatk/       # Rust CLI, downloads, generation/translation commands
 ├── crates/pgatk-core/  # FASTA, translation, GFF, VCF, variants, cleavage
 ├── crates/pgatk-graph/ # protein variation graph and FASTA export
-└── crates/pgatk-python/ # PyO3 bindings used by the Python CLI```
+├── config/             # bundled YAML configuration files
+└── parity/             # frozen goldens and development-only Python comparators
+```
 
 ## Full Documentation
 
@@ -202,14 +170,12 @@ If you use pgatk in your research, please cite:
 ```bash
 git clone https://github.com/bigbio/pgatk.git
 cd pgatk
-pip install -e ".[dev]"
 
-# Python downloader tests
-pytest pgatk/tests
-
-# Rust core tests and frozen-golden parity
+# Rust tests
 cargo test --manifest-path rust/Cargo.toml
-cd rust/parity && ./setup_env.sh && ./build_bindings.sh && ./run_parity.sh
+
+# Frozen-golden parity (development-only Python comparator)
+cd rust/parity && ./setup_env.sh && ./run_parity.sh
 ```
 
 ## License

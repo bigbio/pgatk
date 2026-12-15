@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/pgatk", "crates/pgatk-core", "crates/pgatk-graph", "crates/pgatk-python"]
+members = ["crates/pgatk", "crates/pgatk-core", "crates/pgatk-graph"]
 
 [workspace.package]
 version = "0.0.27"
@@ -31,7 +31,6 @@ arrow = "60.2.0"
 parquet = "60.2.0"
 md-5 = "0.11"
 hex = "0.4"
-pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py39"] }
 tempfile = "3"
 
 [profile.release]

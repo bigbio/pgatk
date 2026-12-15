@@ -1,5 +1,4 @@
-# Build the PyO3 extension and the pure-Python package in a Rust image that
-# matches the workspace MSRV.
+# Build the Rust pgatk binary in an image matching the workspace MSRV.
 FROM rust:1.88-slim-bookworm AS builder
 
 # Debian slim images carry the distro's security-updated package versions;
@@ -9,32 +8,17 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
         pkg-config \
-        python3 \
-        python3-dev \
-        python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
-RUN python3 -m venv /opt/maturin \
-    && /opt/maturin/bin/pip install --no-cache-dir --upgrade pip "maturin>=1.16,<2.0"
-
 WORKDIR /src
-
 COPY rust ./rust
-COPY pgatk ./pgatk
-COPY pyproject.toml README.md LICENSE.txt MANIFEST.in ./
 
-WORKDIR /src/rust/crates/pgatk-python
-
-RUN /opt/maturin/bin/maturin build --release --out /wheels
-
-WORKDIR /src
-
-RUN /opt/maturin/bin/pip wheel --no-deps --wheel-dir /wheels .
+RUN cargo build --release --locked --manifest-path rust/Cargo.toml -p pgatk
 
 
-# Runtime image: Python downloaders/spectrumai + Rust core and its external
-# command-line dependencies.
-FROM python:3.11-slim-bookworm
+# Runtime image: Rust binary plus the external command-line dependencies it
+# invokes for transcript/CDS generation.
+FROM debian:bookworm-slim
 
 ARG PGATK_VERSION=0.0.27
 
@@ -53,25 +37,19 @@ LABEL org.opencontainers.image.title="pgatk" \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bedtools \
+        ca-certificates \
         gffread \
         libgomp1 \
         procps \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /wheels /wheels
-RUN pip install --no-cache-dir \
-        /wheels/pgatk_python-*.whl \
-        /wheels/pgatk-*.whl \
-    && rm -rf /wheels
+COPY --from=builder /src/rust/target/release/pgatk /usr/local/bin/pgatk
 
 RUN useradd --create-home --uid 1000 pgatk \
     && mkdir -p /data \
     && chown pgatk:pgatk /data
 
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    LC_ALL=C.UTF-8 \
+ENV LC_ALL=C.UTF-8 \
     LANG=C.UTF-8
 
 USER pgatk

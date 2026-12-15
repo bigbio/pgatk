@@ -30,10 +30,14 @@ pub fn run(args: GnomadVcfDownloaderArgs) -> Result<()> {
             .collect(),
         None => ALL_CHROMOSOMES.iter().map(|s| s.to_string()).collect(),
     };
-    let base = format!(
-        "https://storage.googleapis.com/gcp-public-data--gnomad/release/{}/vcf/{}/",
-        args.version, dataset
-    );
+    let base_template = std::env::var("PGATK_GNOMAD_BASE").unwrap_or_else(|_| {
+        "https://storage.googleapis.com/gcp-public-data--gnomad/release/{version}/vcf/{dataset}/"
+            .to_string()
+    });
+    let base = base_template
+        .replace("{version}", &args.version)
+        .replace("{dataset}", dataset);
+    let base = format!("{}/", base.trim_end_matches('/'));
     let mut pairs: Vec<(String, String)> = Vec::new();
     for chrom in &chromosomes {
         let vcf = format!("gnomad.{dataset}.v{}.sites.{chrom}.vcf.bgz", args.version);

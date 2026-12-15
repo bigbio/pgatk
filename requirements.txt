@@ -1,5 +1,0 @@
-Click
-PyYAML
-ratelimit
-requests
-tqdm

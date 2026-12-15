@@ -23,10 +23,9 @@ Current equivalence evidence (all byte-for-byte):
 
 | Comparison | Result |
 |---|---|
-| Rust binary vs Python goldens (all commands) | 25/25 |
+| Rust binary vs Python goldens (all commands, including downloader URL-file mode) | 26/26 |
 | Rust `--graph-out` + `export-fasta` vs Python goldens | 5/5 |
 | Normal outputs with `--graph-out` enabled vs flat goldens | unchanged |
-| Python CLI (default Rust dispatch) vs Python goldens | 24/24 |
 
 The graph → FASTA export suite covers VCF, ClinVar, cBioPortal (GRCh37/38) and
 COSMIC. In addition, `cargo test` includes exhaustive golden tests for
@@ -55,8 +54,7 @@ regenerate the goldens from the pre-cleanup revision.
 
 ```bash
 cd rust/parity
-./setup_env.sh          # lightweight venv: click + editable pgatk
-./build_bindings.sh     # build/install pgatk_python for the bridge check
+./setup_env.sh          # lightweight Python venv for the frozen goldens
 ./run_parity.sh         # builds the Rust binary and compares every case
 ```
 
@@ -109,44 +107,6 @@ frameshift/stop-gain/stop-loss alterations terminate the haplotype. The graph
 itself still stores each alteration once and leaves combination policy to the
 consumer.
 
-## Python bindings (PyO3)
-
-The Rust core is exposed to Python as `pgatk_python`:
-
-```bash
-cd rust/crates/pgatk-python
-maturin develop --release
-python - <<'PY'
-import pgatk_python as pg
-pg.translate("ATGAAATTT", 1, False)          # 'MKF'
-pg.run_command(["export-fasta", "--graph", "graph", "--output", "out.fa"])
-pg.export_fasta("graph", "out.fa", max_alterations=3)
-pg.graph_info("graph")
-PY
-```
-
-`run_command(argv)` reuses the same parser/dispatch as the `pgatk` binary. It
-accepts the core commands (`vcf-to-proteindb`, `clinvar-to-proteindb`,
-`cbioportal-to-proteindb`, `cosmic-to-proteindb`, `dnaseq-to-proteindb`,
-`threeframe-translation`, `ensembl-check`, `generate-decoy`,
-`digest-mutant-protein`, `map-peptide2genome`, `blast_get_position`,
-`export-fasta`). Network downloaders stay in Python.
-
-`GraphBuilder` is also available for callers that already have reference and
-mutant protein sequences and want to write a graph without going through the
-CLI.
-
-The Python CLI dispatches all data-generation commands to the Rust core:
-
-```bash
-pgatk vcf-to-proteindb ... --graph-out graph
-```
-
-Network downloaders remain on the Python implementation. The Python
-generator/translation and `spectrumai` implementations have been removed from
-this tree; the frozen golden files and the pre-cleanup revision are documented
-in [`parity/ORACLE.md`](parity/ORACLE.md).
-
 ## Layout
 
 ```text
@@ -154,8 +114,7 @@ rust/
 ├── crates/pgatk/          # CLI + command implementations
 ├── crates/pgatk-core/     # FASTA, translation, GFF index, VCF, variants, cleavage
 ├── crates/pgatk-graph/    # schema v1, Parquet writer/reader, FASTA export
-├── crates/pgatk-python/   # PyO3 bindings (`pgatk_python`)
-├── config/                # bundled YAML configs (mirrors pgatk/config)
+├── config/                # bundled YAML configs
 └── parity/                # frozen goldens, comparator, fixtures, oracle notes
 ```
 
