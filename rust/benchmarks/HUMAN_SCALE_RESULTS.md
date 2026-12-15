@@ -40,6 +40,10 @@ file size; the Python baseline loads the complete `MSExperiment`.
 
 ## Output identity
 
+- `spectrumai` outputs are byte-identical for the 200- and 2,000-row ETD
+  cases and the 977 MB RD139 case. Python's original `flanking_ions` field
+  joined a `set`, whose order depends on `PYTHONHASHSEED`; both
+  implementations now sort that field so the result is reproducible.
 - `generate-decoy` outputs are byte-identical (SHA-256
   `377f0f0aceb8ada9...`).
 - ClinVar 200k outputs are byte-identical to Python:
