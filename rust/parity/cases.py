@@ -554,4 +554,42 @@ CASES: list[Case] = [
         },
         stdout_mode="ignore",
     ),
+    Case(
+        name="spectrumai_numpress_linear",
+        argv=[
+            "spectrumai",
+            "-p",
+            ".",
+            "-i",
+            "psms.csv",
+            "-o",
+            "spectrumai.tsv",
+            "-n",
+            "1",
+        ],
+        copy={
+            f"{FIXTURES}/spectrumai/mini_numpress_linear.mzML": "mini.mzML",
+            f"{FIXTURES}/spectrumai/psms.csv": "psms.csv",
+        },
+        stdout_mode="ignore",
+    ),
+    Case(
+        name="spectrumai_numpress_slof",
+        argv=[
+            "spectrumai",
+            "-p",
+            ".",
+            "-i",
+            "psms.csv",
+            "-o",
+            "spectrumai.tsv",
+            "-n",
+            "1",
+        ],
+        copy={
+            f"{FIXTURES}/spectrumai/mini_numpress_slof.mzML": "mini.mzML",
+            f"{FIXTURES}/spectrumai/psms.csv": "psms.csv",
+        },
+        stdout_mode="ignore",
+    ),
 ]

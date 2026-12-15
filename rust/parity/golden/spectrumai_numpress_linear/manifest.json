@@ -1,0 +1,23 @@
+{
+  "name": "spectrumai_numpress_linear",
+  "argv": [
+    "spectrumai",
+    "-p",
+    ".",
+    "-i",
+    "psms.csv",
+    "-o",
+    "spectrumai.tsv",
+    "-n",
+    "1"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "ignore",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "mini.mzML": "0cccd8c8be220aa89214dbe165e7151ac61ab82e5908cfb246f4fd1604720e32",
+    "psms.csv": "af86993085df8ded41754ad6c2fa21537a392f5ad0d924bd62921eed5b3bbc57",
+    "spectrumai.tsv": "41717c830af731ad85794760b9407ea3da3e8f64f9e2918afca45daee34591c1"
+  }
+}

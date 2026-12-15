@@ -1,0 +1,8 @@
+sequence	reference_file_name	scan_number	peptidoform	position	peptide_length	status	ions_support	support_ions	sum.supportions.intensity	flanking_ions_support	flanking_ions	sum.flanking.ions.intensity	matched_ions	sum.matchedions.intensity	sum.fragmentions.intensity	maxintensity	average_intensity	median_intensity
+PEPTIDEK	mini	2	PEPTIDEK	4	8	checked	YES	,b4,b5,y5,b6,y6,b7,y7,b8,y8	12712.5	YES	b3,b4,y4,y5	4975.0	b1,y1,b2,y2,b3,y3,b4,y4,b5,y5,b6,y6,b7,y7,b8,y8	20537.5	27350.0	5000.0	1439.4736328125	1300.0
+PEPTIDEK	mini	3	PEPTIDEK	canonical	8	skiped	NO		0.0	NO		0.0	b1,b2,b3,b4,b5,b6,b7	8575.0	27350.0	5000.0	1439.4736328125	1300.0
+PEPTIDEK	mini	4	PEPTIDEK	non-canonical	8	skiped	NO		0.0	NO		0.0	b1,y1,b2,y2,b3,y3,b4,y4,b5,y5,b6,y6,b7,y7,b8,y8	20537.5	27350.0	5000.0	1439.4736328125	1300.0
+PEPTIDEK	mini	5	PEPTIDEK	0	8	skiped	NO		0.0	NO		0.0	b1,y1,b2,y2,b3,y3,b4,y4,b5,y5,b6,y6,b7,y7,b8,y8	20537.5	27350.0	5000.0	1439.4736328125	1300.0
+PEPTIDEK	mini	6	PEPTIDEK	9	8	skiped	NO		0.0	NO		0.0	b1,y1,b2,y2,b3,y3,b4,y4,b5,y5,b6,y6,b7,y7,b8,y8	20537.5	27350.0	5000.0	1439.4736328125	1300.0
+PEPTIDEK	mini	7	PEPTIDEK	1	8	checked	YES	,b1,b2,b3,b4,b5,b6,b7,b8,y8	11700.0	YES	b1,y7	2487.5	b1,y1,b2,y2,b3,y3,b4,y4,b5,y5,b6,y6,b7,y7,b8,y8	20537.5	27350.0	5000.0	1439.4736328125	1300.0
+PEPTIDEK	mini	999	PEPTIDEK	8	8	skiped	NO		0.0	NO		0.0		0.0	0.0	0.0	0.0	0.0

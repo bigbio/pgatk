@@ -899,9 +899,11 @@ fn process_row(
     }
     metrics.status = "checked";
 
-    // Python accumulates into the pandas float64 column by adding
-    // ``np.float32`` values, so each partial sum is rounded to float32.
-    let mut support_intensity = 0f32;
+    // Python starts from the Python int ``0`` and adds ``np.float32`` values.
+    // pgatk pins numpy<2, where that legacy promotion yields np.float64, so
+    // each float32 intensity is widened exactly and summed in float64.
+    // (NumPy 2 would instead apply NEP 50 and keep float32.)
+    let mut support_intensity = 0f64;
     let mut support_ions = String::new();
     let mut ions_support = "NO";
     for ion in &matched {
@@ -909,15 +911,15 @@ fn process_row(
             || (ion.kind == b'y' && ion.pos > length as i64 - position);
         if supports {
             ions_support = "YES";
-            support_intensity += ion.intensity;
+            support_intensity += f64::from(ion.intensity);
             support_ions.push(',');
             support_ions.push_str(&ion.ion);
         }
     }
     metrics.ions_support = ions_support;
     metrics.support_ions = support_ions;
-    metrics.sum_support = Some(support_intensity as f64);
-    if support_intensity < median_intensity {
+    metrics.sum_support = Some(support_intensity);
+    if support_intensity < f64::from(median_intensity) {
         metrics.ions_support = "NO";
     }
 
