@@ -4,7 +4,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use anyhow::Result;
-use pgatk_core::fasta::{open_text, read_fasta, FastaRecord};
+use pgatk_core::fasta::{open_text, FastaReader, FastaRecord};
 use pgatk_core::gff::{FeatureIndex, FeatureRegion};
 use pgatk_core::logging;
 use pgatk_core::variant::{check_overlap, get_altseq, get_orfs_vcf, write_output};
@@ -210,9 +210,6 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
     }
     let mut graph = graph_out.as_ref().map(|_| GraphBuilder::new());
 
-    let features = FeatureIndex::from_path(Path::new(&args.gene_annotations_gtf))?;
-    let transcripts = TranscriptIndex::from_path(Path::new(&args.input_fasta))?;
-
     let mut annotation_field_name = annotation_field_name;
     let annotated_file;
     let vcf_path: &Path = if annotation_field_name.is_empty() {
@@ -244,6 +241,30 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
             &biotype_str,
         )
     };
+
+    // Only annotated transcripts need features; building the full GENCODE
+    // index for a small VCF is otherwise the dominant cost.
+    let mut needed_transcripts: HashSet<String> = HashSet::new();
+    for record in VcfReader::open(vcf_path)? {
+        let record = record?;
+        if let Some(annotation) = info_value(&record.info, &annotation_field_name) {
+            for transcript in annotation.split(',') {
+                if let Some(id) = transcript.split('|').nth(transcript_index) {
+                    if !id.is_empty() {
+                        needed_transcripts.insert(id.to_string());
+                    }
+                }
+            }
+        }
+    }
+    let features = FeatureIndex::from_path_filtered(
+        Path::new(&args.gene_annotations_gtf),
+        Some(&needed_transcripts),
+    )?;
+    let transcripts = TranscriptIndex::from_path_filtered(
+        Path::new(&args.input_fasta),
+        Some(&needed_transcripts),
+    )?;
 
     let mut out = BufWriter::with_capacity(1 << 20, File::create(&output)?);
     let mut stats = Stats::default();
@@ -634,6 +655,21 @@ pub fn run(args: VcfToProteindbArgs) -> Result<()> {
 ///
 /// We only need the CDS overlaps: `annoate_vcf` filters bedtools output to
 /// `record_type_index == "CDS"` before recording transcript IDs.
+/// UCSC/bedtools bin for a 0-based half-open interval.
+fn bedtools_bin(start: i64, end: i64) -> i64 {
+    let mut start = start >> 14;
+    let mut end = (end - 1) >> 14;
+    let mut bin = 0i64;
+    loop {
+        bin += 1 + (end - start);
+        if start == end {
+            return bin;
+        }
+        start >>= 3;
+        end >>= 3;
+    }
+}
+
 fn annotate_vcf(
     vcf_path: &Path,
     gtf_path: &Path,
@@ -725,13 +761,14 @@ fn annotate_vcf(
             let entry = by_variant.entry(key).or_default();
             // Python's bedtools pass emits GTF rows in file order; sorting the
             // matches by their original row keeps that order deterministic.
-            let mut hits: Vec<(usize, &str)> = active
+            let mut hits: Vec<(i64, usize, &str)> = active
                 .iter()
                 .filter(|(start, _, _, _)| *start <= var_end)
-                .map(|(_, _, order, t)| (*order, *t))
+                .map(|(start, end, order, t)| (bedtools_bin(*start - 1, *end), *order, *t))
                 .collect();
-            hits.sort_unstable_by_key(|(order, _)| *order);
-            for (_, transcript_id) in hits {
+            // BedTools emits hits in UCSC bin order, stable within a bin.
+            hits.sort_unstable_by_key(|(bin, order, _)| (*bin, *order));
+            for (_, _, transcript_id) in hits {
                 if !entry.iter().any(|t| t == transcript_id) {
                     entry.push(transcript_id.to_string());
                 }
@@ -893,16 +930,29 @@ struct TranscriptIndex {
 }
 
 impl TranscriptIndex {
-    fn from_path(path: &Path) -> Result<Self> {
-        let records = read_fasta(path)?;
-        let mut keys = Vec::with_capacity(records.len());
-        let mut by_key = HashMap::with_capacity(records.len());
-        for (i, rec) in records.iter().enumerate() {
-            let key = get_key(&rec.description);
-            if by_key.insert(key.clone(), i).is_some() {
+    fn from_path_filtered(path: &Path, needed: Option<&HashSet<String>>) -> Result<Self> {
+        let needed_bases: Option<HashSet<String>> = needed.map(|ids| {
+            ids.iter()
+                .map(|id| id.split('.').next().unwrap_or(id).to_string())
+                .collect()
+        });
+        let mut records = Vec::new();
+        let mut keys = Vec::new();
+        let mut by_key = HashMap::new();
+        for record in FastaReader::new(open_text(path)?) {
+            let record = record?;
+            let key = get_key(&record.description);
+            if let Some(bases) = needed_bases.as_ref() {
+                let base = key.split('.').next().unwrap_or(&key);
+                if !bases.contains(base) {
+                    continue;
+                }
+            }
+            if by_key.insert(key.clone(), records.len()).is_some() {
                 anyhow::bail!("Duplicate key '{key}'");
             }
             keys.push(key);
+            records.push(record);
         }
         Ok(Self {
             records,

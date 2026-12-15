@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 use std::path::Path;
@@ -823,8 +823,9 @@ pub fn run(args: CbioportalToProteindbArgs) -> Result<()> {
     // Duplicate headers: keep the last result (the flat FASTA contract) and write
     // the graph entry from the same result so both outputs agree.
     let mut winning: HashMap<String, usize> = HashMap::new();
+    let mut seen_headers: HashSet<String> = HashSet::new();
     for (i, result) in results.iter().enumerate() {
-        if !main_mutations.contains_key(&result.header) {
+        if seen_headers.insert(result.header.clone()) {
             main_order.push(result.header.clone());
         }
         winning.insert(result.header.clone(), i);

@@ -17,6 +17,15 @@ same requested worker count rather than whole-machine saturation.
   `blast_get_position`.
 - `spectrumai`: 200 and 2,000 PSM rows against the 119 MB ETD mzML from
   PXD009449, plus 2,000 scans against the 977 MB `RD139_Narrow_UPS1` mzML.
+- cBioPortal: 399 real GDC TCGA-BRCA `Masked Somatic Mutation` MAF files
+  (31,157 mutation rows) with the GENCODE v37 cDNA FASTA.
+- COSMIC: the licensed COSMIC export was not available on this machine. To
+  keep the benchmark on real mutations, 30,476 actual TCGA-BRCA MAF rows were
+  expressed in the COSMIC TSV schema and paired with the matching real
+  GENCODE v37 CDS sequences. This exercises the COSMIC command and volume but
+  is not the COSMIC release itself.
+- VCF: real gnomAD v4.0 GRCh38 VEP-annotated records for chr13-22/X
+  (78,641 records, 560 MB) against the GENCODE v37 GTF/cDNA.
 - Python baseline needs `bedtools` on `PATH` for the ClinVar overlap step
   (v2.31.1 was used).
 
@@ -31,6 +40,9 @@ same requested worker count rather than whole-machine saturation.
 | `spectrumai`, 200 PSMs / 119 MB mzML | **1.07 s / 12 MB** | 14.04 s / 183 MB | **13.1x** |
 | `spectrumai`, 2,000 PSMs / 119 MB mzML | **1.17 s / 16 MB** | 77.40 s / 198 MB | **66.2x** |
 | `spectrumai`, 2,000 scans / 977 MB mzML | **6.35 s / 50 MB** | 77.48 s / 807 MB | **12.2x** |
+| `cbioportal-to-proteindb`, 31,157 real TCGA MAFs | **3.22 s / 827 MB** | 53.58 s / 1.27 GB | **16.6x** |
+| `cosmic-to-proteindb`, 30,476 real TCGA mutations in COSMIC schema | **3.13 s / 51 MB** | 16.63 s / 217 MB | **5.3x** |
+| `vcf-to-proteindb`, 78,641 real gnomAD VEP records | **6.97 s / 19 MB** | 9.68 s / 233 MB | **1.4x** |
 
 The full ClinVar run produced **16,454,152 protein sequences** (32 GB FASTA).
 Peak RSS grows with the deduplication set and does not grow after the input
@@ -44,6 +56,8 @@ file size; the Python baseline loads the complete `MSExperiment`.
   cases and the 977 MB RD139 case. Python's original `flanking_ions` field
   joined a `set`, whose order depends on `PYTHONHASHSEED`; both
   implementations now sort that field so the result is reproducible.
+- cBioPortal (31,157 real MAFs), COSMIC-schema (30,476 real rows) and gnomAD
+  VCF (78,641 records) outputs are byte-identical.
 - `generate-decoy` outputs are byte-identical (SHA-256
   `377f0f0aceb8ada9...`).
 - ClinVar 200k outputs are byte-identical to Python:

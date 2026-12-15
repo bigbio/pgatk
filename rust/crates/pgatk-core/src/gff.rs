@@ -5,7 +5,7 @@
 //! own cache file (`<annotation>.pgatk.db`) so the two implementations can
 //! coexist without overwriting each other's caches.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -559,15 +559,41 @@ fn first_parent(raw: &str, is_gff3: bool) -> Option<String> {
 
 impl FeatureIndex {
     pub fn from_path(path: &Path) -> Result<Self> {
+        Self::from_path_filtered(path, None)
+    }
+
+    /// Build an index in one GTF/GFF3 pass.
+    ///
+    /// With a filter, only transcripts whose versionless ID is in `needed` are
+    /// kept; annotated VCFs only reference a small subset of a GENCODE GTF.
+    pub fn from_path_filtered(path: &Path, needed: Option<&HashSet<String>>) -> Result<Self> {
         use std::io::BufRead;
+        let needed_bases: Option<HashSet<String>> = needed.map(|ids| {
+            ids.iter()
+                .map(|id| {
+                    let bare = id.strip_prefix("rna-").unwrap_or(id);
+                    bare.split('.').next().unwrap_or(bare).to_string()
+                })
+                .collect()
+        });
+        let wanted = |raw_id: &str| -> bool {
+            let Some(bases) = needed_bases.as_ref() else {
+                return true;
+            };
+            let bare = raw_id.strip_prefix("rna-").unwrap_or(raw_id);
+            let base = bare.split('.').next().unwrap_or(bare);
+            bases.contains(base)
+        };
+
         let mut transcripts: Vec<TranscriptFeatures> = Vec::new();
         let mut by_id: HashMap<String, usize> = HashMap::new();
         let mut gene_biotype: HashMap<String, String> = HashMap::new();
         let mut gene_of: Vec<Option<String>> = Vec::new();
         let mut used_ids: HashMap<String, u32> = HashMap::new();
+        // Children may precede their parent in GFF3; keep only wanted ones.
+        let mut deferred: HashMap<String, (Vec<FeatureRegion>, Vec<FeatureRegion>)> =
+            HashMap::new();
 
-        // Pass 1: transcript and gene metadata. Parsing attributes only for the
-        // two feature types that need them keeps the child rows allocation-free.
         let mut reader = open_maybe_gzip(path)?;
         let mut line = String::new();
         loop {
@@ -584,6 +610,32 @@ impl FeatureIndex {
                 continue;
             }
             let ftype = fields[2];
+            if ftype == "exon" || ftype == "CDS" || ftype == "stop_codon" {
+                let Some(parent) = first_parent(fields[8], is_gff3_attributes(fields[8])) else {
+                    continue;
+                };
+                let region = FeatureRegion {
+                    start: fields[3].parse().unwrap_or(0),
+                    end: fields[4].parse().unwrap_or(0),
+                    featuretype: ftype.to_string(),
+                    phase: fields[7].parse().unwrap_or(0),
+                };
+                if let Some(&ti) = by_id.get(&parent) {
+                    if ftype == "exon" {
+                        transcripts[ti].exons.push(region);
+                    } else {
+                        transcripts[ti].cds.push(region);
+                    }
+                } else if wanted(&parent) {
+                    let entry = deferred.entry(parent).or_default();
+                    if ftype == "exon" {
+                        entry.0.push(region);
+                    } else {
+                        entry.1.push(region);
+                    }
+                }
+                continue;
+            }
             if ftype != "transcript"
                 && ftype != "mRNA"
                 && ftype != "primary_transcript"
@@ -599,19 +651,29 @@ impl FeatureIndex {
                 gtf_parent_and_id(ftype, &attrs)
             };
             let raw_id = raw_id.unwrap_or_else(|| format!("auto_{}", transcripts.len()));
-            let count = used_ids.entry(raw_id.clone()).or_insert(0);
-            let id = if *count == 0 {
-                raw_id.clone()
-            } else {
-                format!("{raw_id}_{count}")
-            };
-            *count += 1;
             if ftype == "gene" {
+                let count = used_ids.entry(raw_id.clone()).or_insert(0);
+                let id = if *count == 0 {
+                    raw_id
+                } else {
+                    format!("{raw_id}_{count}")
+                };
+                *count += 1;
                 if let Some(b) = attr_first(&attrs, "gene_biotype") {
                     gene_biotype.insert(id, b);
                 }
                 continue;
             }
+            if !wanted(&raw_id) {
+                continue;
+            }
+            let count = used_ids.entry(raw_id.clone()).or_insert(0);
+            let id = if *count == 0 {
+                raw_id
+            } else {
+                format!("{raw_id}_{count}")
+            };
+            *count += 1;
             let biotype = attr_first(&attrs, "gene_biotype").unwrap_or_default();
             by_id.insert(id.clone(), transcripts.len());
             gene_of.push(parents.into_iter().next());
@@ -624,42 +686,10 @@ impl FeatureIndex {
                 biotype,
             });
         }
-
-        // Pass 2: attach exon/CDS/stop_codon regions to their transcript.
-        let mut reader = open_maybe_gzip(path)?;
-        loop {
-            line.clear();
-            if reader.read_line(&mut line)? == 0 {
-                break;
-            }
-            let text = line.trim_end_matches(['\n', '\r']);
-            if text.trim().is_empty() || text.starts_with('#') {
-                continue;
-            }
-            let fields: Vec<&str> = text.split('\t').collect();
-            if fields.len() < 9 {
-                continue;
-            }
-            let ftype = fields[2];
-            if ftype != "exon" && ftype != "CDS" && ftype != "stop_codon" {
-                continue;
-            }
-            let Some(parent) = first_parent(fields[8], is_gff3_attributes(fields[8])) else {
-                continue;
-            };
-            let Some(&ti) = by_id.get(&parent) else {
-                continue;
-            };
-            let region = FeatureRegion {
-                start: fields[3].parse().unwrap_or(0),
-                end: fields[4].parse().unwrap_or(0),
-                featuretype: ftype.to_string(),
-                phase: fields[7].parse().unwrap_or(0),
-            };
-            if ftype == "exon" {
-                transcripts[ti].exons.push(region);
-            } else {
-                transcripts[ti].cds.push(region);
+        for (parent, (exons, cds)) in deferred {
+            if let Some(&ti) = by_id.get(&parent) {
+                transcripts[ti].exons.extend(exons);
+                transcripts[ti].cds.extend(cds);
             }
         }
         for (i, transcript) in transcripts.iter_mut().enumerate() {
@@ -860,5 +890,22 @@ NC_1\tsrc\tCDS\t15\t90\t.\t+\t0\tID=cds-P;Parent=rna-T.1
         assert_eq!(tx.seqid, "NC_1");
         assert_eq!(tx.cds.len(), db.children("rna-T.1", &["CDS"]).len());
         assert_eq!(index.transcript_biotype("T.1"), "protein_coding");
+
+        let mut needed = HashSet::new();
+        needed.insert("T1".to_string());
+        let filtered = FeatureIndex::from_path_filtered(&gtf, Some(&needed)).unwrap();
+        let full_index = FeatureIndex::from_path(&gtf).unwrap();
+        let full = full_index.get("T1").unwrap();
+        let only = filtered.get("T1").unwrap();
+        assert_eq!(only.exons.len(), full.exons.len());
+        assert_eq!(only.cds.len(), full.cds.len());
+        assert_eq!(only.seqid, full.seqid);
+
+        let mut absent = HashSet::new();
+        absent.insert("T_MISSING".to_string());
+        assert!(FeatureIndex::from_path_filtered(&gtf, Some(&absent))
+            .unwrap()
+            .get("T1")
+            .is_none());
     }
 }
