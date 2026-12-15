@@ -30,7 +30,7 @@ pgatk ensembl-downloader \
     -o ensembl_human
 ```
 
-`--generate-transcripts` runs `gffread -F` after the download to produce `ensembl_human/transcripts.fa` with `CDS=` coordinate headers required for the translation steps below. It requires `gffread` in PATH (`conda install -c bioconda gffread`).
+`--generate-transcripts` runs `gffread -F` after the download to produce `ensembl_human/transcripts.fa` with `CDS=` coordinate headers required for the translation steps below. It requires `gffread` in PATH.
 
 !!! note "Primary assembly vs. alternate haplotypes"
     `ensembl-downloader` fetches the **primary-assembly GTF**

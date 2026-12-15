@@ -1,6 +1,5 @@
 # ProteoGenomics Analysis ToolKit
 
-[![install with bioconda](https://img.shields.io/badge/install%20with-bioconda-brightgreen.svg?style=flat)](http://bioconda.github.io/recipes/pgatk/README.html)
 [![Codacy Badge](https://app.codacy.com/project/badge/Grade/f6d030fd7d69413987f7265a01193324)](https://www.codacy.com/gh/bigbio/pgatk/dashboard)
 
 **pgatk** is a proteogenomics toolkit implemented in Rust. It builds
@@ -14,14 +13,14 @@ docker pull ghcr.io/bigbio/pgatk:latest
 docker run --rm ghcr.io/bigbio/pgatk:latest --help
 ```
 
-See the [Installation](installation.md) page for Bioconda and source builds.
+See the [Installation](installation.md) page for Docker and source builds.
 
 ## Documentation
 
 | Section | Description |
 |---|---|
 | [Introduction](introduction.md) | Overview of the proteogenomics field |
-| [Installation](installation.md) | How to install pgatk (Docker, Bioconda, source) |
+| [Installation](installation.md) | How to install pgatk (Docker, source) |
 | [pgatk CLI](pgatk-cli.md) | Full command-line reference for all tools |
 | [Validations](validations.md) | Tests and validations to ensure correctness of the modules|
 | [Use Cases](use-cases.md) | End-to-end workflows and recipes for common scenarios |

@@ -1,6 +1,5 @@
 # pgatk -- ProteoGenomics Analysis Toolkit
 
-[![install with bioconda](https://img.shields.io/badge/install%20with-bioconda-brightgreen.svg?style=flat)](http://bioconda.github.io/recipes/pgatk/README.html)
 [![Codacy Badge](https://app.codacy.com/project/badge/Grade/f6d030fd7d69413987f7265a01193324)](https://www.codacy.com/gh/bigbio/pgatk/dashboard?utm_source=github.com&amp;utm_medium=referral&amp;utm_content=bigbio/pgatk&amp;utm_campaign=Badge_Grade)
 
 **pgatk** is a Rust proteogenomics toolkit. It downloads, translates, and combines variant and non-canonical sequences from multiple genomic sources into search-ready FASTA databases compatible with all major proteomics search engines.
@@ -24,6 +23,10 @@ docker pull ghcr.io/bigbio/pgatk:latest
 docker run --rm ghcr.io/bigbio/pgatk:latest --help
 ```
 
+The published image is a pure Rust binary with `gffread` and `bedtools`;
+use a release tag (for example `0.0.27`) for reproducible runs. It is built for
+`linux/amd64`.
+
 ### Build from source
 
 ```bash
@@ -34,16 +37,6 @@ cargo build --release
 # or install into ~/.cargo/bin:
 cargo install --path crates/pgatk --locked
 ```
-
-### Bioconda
-
-```bash
-conda install -c bioconda pgatk
-```
-
-The published image is a pure Rust binary with `gffread` and `bedtools`;
-use a release tag (for example `0.0.27`) for reproducible runs. It is built for
-`linux/amd64`.
 
 ## Quick Start
 
