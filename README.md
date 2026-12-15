@@ -26,9 +26,9 @@
 pip install pgatk
 ```
 
-The pip package provides the network downloaders and `spectrumai`. Data
-generation and translation commands are implemented in Rust and require either
-the standalone binary:
+The pip package provides the network downloaders. Data generation,
+translation and `spectrumai` are implemented in Rust and require either the
+standalone binary:
 
 ```bash
 cd rust
@@ -51,7 +51,7 @@ conda install -c bioconda pgatk
 
 ### Docker
 
-The published image includes the Python downloaders/`spectrumai`, the Rust core,
+The published image includes the Python downloaders, the Rust core,
 `gffread`, and `bedtools`:
 
 ```bash
@@ -170,12 +170,12 @@ Detailed end-to-end workflows are available in [docs/use-cases.md](docs/use-case
 
 ```
 pgatk/
-├── commands/           # Python downloader and spectrumai commands
+├── commands/           # Python downloader commands
 ├── ensembl/            # ENSEMBL downloader
 ├── cgenomes/           # COSMIC and cBioPortal downloaders
 ├── clinvar/            # NCBI/ClinVar downloader
 ├── gnomad/             # GENCODE and gnomAD downloaders
-├── proteogenomics/     # spectrumai spectral validation
+├── proteogenomics/     # legacy package namespace
 ├── config/             # YAML configuration files
 └── toolbox/            # shared utilities
 rust/
@@ -204,7 +204,7 @@ git clone https://github.com/bigbio/pgatk.git
 cd pgatk
 pip install -e ".[dev]"
 
-# Python downloader/spectrumai tests
+# Python downloader tests
 pytest pgatk/tests
 
 # Rust core tests and frozen-golden parity

@@ -81,3 +81,38 @@ def test_run_command_vcf(tmp_path):
         assert Path("out.fa").read_bytes() == Path("exported.fa").read_bytes()
     finally:
         os.chdir(old)
+
+
+def test_run_command_spectrumai(tmp_path):
+    fixture = ROOT / "rust" / "parity" / "fixtures" / "spectrumai"
+    shutil.copy(fixture / "mini.mzML", tmp_path / "mini.mzML")
+    shutil.copy(fixture / "psms.csv", tmp_path / "psms.csv")
+    old = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        rc = pg.run_command(
+            [
+                "spectrumai",
+                "-p",
+                ".",
+                "-i",
+                "psms.csv",
+                "-o",
+                "spectrumai.tsv",
+                "-n",
+                "1",
+            ]
+        )
+        assert rc == 0
+        expected = (
+            ROOT
+            / "rust"
+            / "parity"
+            / "golden"
+            / "spectrumai"
+            / "files"
+            / "spectrumai.tsv"
+        )
+        assert (tmp_path / "spectrumai.tsv").read_bytes() == expected.read_bytes()
+    finally:
+        os.chdir(old)

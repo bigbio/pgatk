@@ -6,8 +6,8 @@
 [![PyPI version](https://badge.fury.io/py/pgatk.svg)](https://badge.fury.io/py/pgatk)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/pgatk)
 
-**pgatk** is a proteogenomics toolkit with a Python downloader/spectrumai layer
-and a Rust core for data generation and translation. It builds search-ready
+**pgatk** is a proteogenomics toolkit with a Python downloader layer and a
+Rust core for data generation, translation and spectrum validation. It builds search-ready
 protein sequence databases from reference and mutation genome databases.
 
 ## Quick Start

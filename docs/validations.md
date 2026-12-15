@@ -1,8 +1,8 @@
 # Test Validations
 
 pgatk is validated at three layers: Rust unit/integration tests, frozen
-Python-golden parity checks, and the remaining Python downloader/spectrumai
-tests.
+Python-golden parity checks (including a real mzML case for `spectrumai`), and
+the remaining Python downloader tests.
 
 ## Rust core tests
 

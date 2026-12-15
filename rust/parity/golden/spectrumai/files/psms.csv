@@ -1,0 +1,8 @@
+sequence,reference_file_name,scan_number,peptidoform,position
+PEPTIDEK,mini,2,PEPTIDEK,4
+PEPTIDEK,mini,3,PEPTIDEK,canonical
+PEPTIDEK,mini,4,PEPTIDEK,non-canonical
+PEPTIDEK,mini,5,PEPTIDEK,0
+PEPTIDEK,mini,6,PEPTIDEK,9
+PEPTIDEK,mini,7,PEPTIDEK,1
+PEPTIDEK,mini,999,PEPTIDEK,8

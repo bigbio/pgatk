@@ -4,7 +4,7 @@
 This is the main tool that gives access to all commands and options provided by pgatk.
 
 Generation and translation commands are implemented in Rust and dispatched
-through the ``pgatk_python`` extension. Network downloaders and ``spectrumai``
+through the ``pgatk_python`` extension. Network downloaders remain
 remain Python.
 """
 import sys
@@ -23,7 +23,6 @@ from pgatk.commands import ensembl_downloader as ensembl_downloader_cmd
 from pgatk.commands import gencode_downloader as gencode_downloader_cmd
 from pgatk.commands import gnomad_vcf_downloader as gnomad_vcf_downloader_cmd
 from pgatk.commands import ncbi_downloader as ncbi_downloader_cmd
-from pgatk.commands import validate_peptides as validate_peptides_cmd
 
 CONTEXT_SETTINGS = dict(help_option_names=['-h', '--help'])
 
@@ -41,6 +40,7 @@ _RUST_COMMAND_HELP = {
     "export-fasta": "Export a FASTA database from a protein variation graph.",
     "generate-decoy": "Create decoy protein sequences.",
     "map-peptide2genome": "Map peptides to genomic coordinates (GFF3 output).",
+    "spectrumai": "Inspect MS2 spectra of single-substitution peptide identifications.",
     "threeframe-translation": "Perform three-frame translation.",
     "vcf-to-proteindb": "Generate peptides from DNA variants in VCF files.",
 }
@@ -84,20 +84,19 @@ class _RustCommand(click.Command):
 def cli():
     """ProteoGenomics Analysis Toolkit.
 
-    Data-generation commands run through the Rust core; downloaders and
-    spectrumai are implemented in Python. Run `pgatk COMMAND -h` for
+    Data-generation commands, including spectrumai, run through the Rust core;
+    network downloaders remain in Python. Run `pgatk COMMAND -h` for
     command-specific options.
     """
 
 
-# Python implementation: downloaders + spectrumai.
+# Python implementation: network downloaders.
 cli.add_command(cbioportal_downloader_cmd.cbioportal_downloader)
 cli.add_command(cosmic_downloader_cmd.cosmic_downloader)
 cli.add_command(ensembl_downloader_cmd.ensembl_downloader)
 cli.add_command(gencode_downloader_cmd.gencode_downloader)
 cli.add_command(gnomad_vcf_downloader_cmd.gnomad_vcf_downloader)
 cli.add_command(ncbi_downloader_cmd.ncbi_downloader)
-cli.add_command(validate_peptides_cmd.spectrumai)
 
 # Rust implementation: generation, translation, post-processing.
 for _name, _help in _RUST_COMMAND_HELP.items():
@@ -109,7 +108,7 @@ def main():
 
     Data-generation commands are dispatched to the Rust core through the
     ``pgatk_python`` PyO3 extension before Click parses the arguments.
-    Network downloaders and ``spectrumai`` use the Python implementations.
+    Network downloaders use the Python implementations.
     """
     if len(sys.argv) > 1 and sys.argv[1] in _RUST_COMMANDS:
         try:

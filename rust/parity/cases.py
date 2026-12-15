@@ -489,4 +489,23 @@ CASES: list[Case] = [
         },
         stdout_mode="ignore",
     ),
+    Case(
+        name="spectrumai",
+        argv=[
+            "spectrumai",
+            "-p",
+            ".",
+            "-i",
+            "psms.csv",
+            "-o",
+            "spectrumai.tsv",
+            "-n",
+            "1",
+        ],
+        copy={
+            f"{FIXTURES}/spectrumai/mini.mzML": "mini.mzML",
+            f"{FIXTURES}/spectrumai/psms.csv": "psms.csv",
+        },
+        stdout_mode="ignore",
+    ),
 ]

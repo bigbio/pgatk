@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::Result;
 
 use crate::cli::*;
 
@@ -22,14 +22,9 @@ pub mod gffread;
 pub mod gnomad_downloader;
 pub mod map_peptide;
 pub mod ncbi_downloader;
+mod spectrumai;
 pub mod threeframe;
 pub mod vcf_to_proteindb;
-
-macro_rules! not_implemented {
-    ($name:expr) => {{
-        bail!("command not implemented yet: {}", $name)
-    }};
-}
 
 pub fn ensembl_downloader(args: EnsemblDownloaderArgs) -> Result<()> {
     ensembl_downloader::run(args)
@@ -71,8 +66,8 @@ pub fn generate_decoy(args: GenerateDecoyArgs) -> Result<()> {
     decoy::run(args)
 }
 
-pub fn spectrumai(_args: SpectrumaiArgs) -> Result<()> {
-    not_implemented!("spectrumai")
+pub fn spectrumai(args: SpectrumaiArgs) -> Result<()> {
+    spectrumai::run(args)
 }
 
 pub fn blast_get_position(args: BlastGetPositionArgs) -> Result<()> {

@@ -1,9 +1,9 @@
 # pgatk: ProteoGenomics Analysis Toolkit
 
 The pgatk framework provides tools to perform proteogenomics analysis. Network
-downloaders and `spectrumai` are implemented in Python; data-generation and
-translation commands run through the Rust core. Both are exposed through the
-same `pgatk` entry point when the `pgatk_python` extension is installed.
+downloaders are implemented in Python; data-generation, translation and
+`spectrumai` run through the Rust core. Both are exposed through the same
+`pgatk` entry point when the `pgatk_python` extension is installed.
 
 ```bash
 $ pgatk -h
@@ -11,8 +11,8 @@ Usage: pgatk [OPTIONS] COMMAND [ARGS]...
 
   ProteoGenomics Analysis Toolkit.
 
-  Data-generation commands run through the Rust core; downloaders and
-  `spectrumai` are implemented in Python. Run `pgatk COMMAND -h` for
+  Data-generation commands, including `spectrumai`, run through the Rust core;
+  network downloaders remain in Python. Run `pgatk COMMAND -h` for
   command-specific options.
 
 Options:

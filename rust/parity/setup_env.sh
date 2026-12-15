@@ -21,7 +21,7 @@ source "${VENV}/bin/activate"
 echo "==> Installing parity tooling"
 uv pip install "setuptools<81" wheel "click==8.1.7"
 
-echo "==> Installing pgatk (editable, downloaders/spectrumai only)"
+echo "==> Installing pgatk (editable, downloaders only)"
 uv pip install --no-build-isolation --no-deps -e "${REPO_ROOT}"
 
 echo

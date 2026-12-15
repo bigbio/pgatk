@@ -90,6 +90,8 @@ def main():
     ap.add_argument("--cdna-fasta")
     ap.add_argument("--gtf")
     ap.add_argument("--psm-csv")
+    ap.add_argument("--spectrumai-psms", help="PSM table for spectrumai")
+    ap.add_argument("--mzml-dir", help="directory containing the spectrumai mzML files")
     ap.add_argument("--vcf")
     ap.add_argument("--annotated-vcf", help="VCF with a CSQ/vep INFO annotation, for vcf-to-proteindb")
     ap.add_argument("--annotation-field-name", default="vep")
@@ -140,6 +142,18 @@ def main():
              "-g", args.gtf, "-f", args.cdna_fasta, "-o", str(work / "py_vcf.fa"),
              "--annotation_field_name", args.annotation_field_name, *af, "-w", threads],
             py_env, work / "rust_vcf.fa", work / "py_vcf.fa", args.python_src,
+        )
+
+    if args.spectrumai_psms and args.mzml_dir:
+        run_pair(
+            "spectrumai",
+            [args.rust, "spectrumai", "-p", args.mzml_dir, "-i", args.spectrumai_psms,
+             "-o", str(work / "rust_spectrumai.tsv"), "-n", threads],
+            [args.python, "-m", "pgatk.cli", "spectrumai", "-p", args.mzml_dir,
+             "-i", args.spectrumai_psms, "-o", str(work / "py_spectrumai.tsv"),
+             "-n", threads],
+            py_env, work / "rust_spectrumai.tsv", work / "py_spectrumai.tsv",
+            args.python_src,
         )
 
     if args.vcf and args.gtf and args.cdna_fasta and args.assembly_report:

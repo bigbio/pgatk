@@ -32,6 +32,7 @@ const ALLOWED_COMMANDS: &[&str] = &[
     "map-peptide2genome",
     "blast_get_position",
     "export-fasta",
+    "spectrumai",
 ];
 
 fn map_anyhow(err: anyhow::Error) -> PyErr {

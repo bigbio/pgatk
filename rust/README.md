@@ -17,7 +17,7 @@ harness.
 | `ensembl-downloader`, `ncbi-downloader`, `gencode-downloader`, `gnomad-vcf-downloader`, `cosmic-downloader`, `cbioportal-downloader` | implemented |
 | `export-fasta` (graph → FASTA) | implemented, parity verified |
 | protein variation graph (`--graph-out`) | schema v1, implemented for VCF/ClinVar/cBioPortal/COSMIC |
-| `spectrumai` | CLI defined; deferred (depends on pyopenms) |
+| `spectrumai` | implemented in Rust; byte-parity verified against Python on real mzML |
 
 Current equivalence evidence (all byte-for-byte):
 
@@ -142,10 +142,10 @@ The Python CLI dispatches all data-generation commands to the Rust core:
 pgatk vcf-to-proteindb ... --graph-out graph
 ```
 
-Network downloaders and `spectrumai` remain on the Python implementation. The
-Python generator/translation implementations have been removed from this tree;
-the frozen golden files and the pre-cleanup revision are documented in
-[`parity/ORACLE.md`](parity/ORACLE.md).
+Network downloaders remain on the Python implementation. The Python
+generator/translation and `spectrumai` implementations have been removed from
+this tree; the frozen golden files and the pre-cleanup revision are documented
+in [`parity/ORACLE.md`](parity/ORACLE.md).
 
 ## Layout
 
@@ -186,8 +186,8 @@ Graph overhead on the 50k-record VCF (duplicate-heavy synthetic):
 The 5.5× size reduction is flattered by the synthetic input repeating the same
 two alterations; real cohorts have more unique alterations.
 
-`--workers` is accepted but the Rust paths are currently sequential; Python
-`-w` was not used for the measurements above.
+The measurements above use one worker; `--workers` is implemented in Rust and
+Python `-w` was not used for these early graph numbers.
 
 ## Known differences
 
@@ -207,7 +207,4 @@ two alterations; real cohorts have more unique alterations.
   implementation.
 - `--graph-out` and `--report_ref_seq` cannot be combined yet.
 - `--workers` is accepted by the commands that expose it and produces the same
-  output as the Python sequential/parallel paths, but the Rust implementation
-  currently executes those paths sequentially. Parallel fan-out is the main
-  remaining performance item.
-- `spectrumai` is not implemented yet.
+  output as the Python sequential/parallel paths.

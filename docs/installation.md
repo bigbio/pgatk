@@ -18,8 +18,8 @@ You can install pgatk with pip:
 pip install pgatk
 ```
 
-This installs the network downloaders and `spectrumai`. Data-generation and
-translation commands are implemented in Rust. Use either the standalone binary:
+This installs the network downloaders. Data-generation, translation and
+`spectrumai` are implemented in Rust. Use either the standalone binary:
 
 ```bash
 git clone https://github.com/bigbio/pgatk
@@ -46,8 +46,8 @@ conda install pgatk
 
 ## Available as a container
 
-The GHCR image includes the Python downloaders, `spectrumai`, the Rust core,
-`gffread`, and `bedtools`. Pull a release tag or `latest`:
+The GHCR image includes the Python downloaders, the Rust core (including
+`spectrumai`), `gffread`, and `bedtools`. Pull a release tag or `latest`:
 
 ```bash
 docker pull ghcr.io/bigbio/pgatk:<tag>
@@ -58,9 +58,10 @@ For reproducible runs, prefer a release tag over `latest`. The image is built
 for `linux/amd64`.
 
 !!! note
-    The pip and Bioconda packages provide the downloaders and `spectrumai`.
-    Data-generation commands require the Rust binary or the `pgatk_python`
-    extension described above. The GHCR image already contains both.
+    The pip and Bioconda packages provide the downloaders. Data-generation,
+    translation and `spectrumai` commands require the Rust binary or the
+    `pgatk_python` extension described above. The GHCR image already contains
+    both.
 
 ## Use latest source code
 

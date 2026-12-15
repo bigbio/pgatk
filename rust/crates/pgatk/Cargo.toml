@@ -30,6 +30,7 @@ md-5.workspace = true
 hex.workspace = true
 rayon.workspace = true
 tempfile.workspace = true
+mzdata = { version = "0.70", default-features = false, features = ["mzml", "miniz_oxide"] }
 
 [dev-dependencies]
 assert_cmd = "2"
