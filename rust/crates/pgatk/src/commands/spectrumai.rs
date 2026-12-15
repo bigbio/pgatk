@@ -1088,7 +1088,17 @@ pub fn run(args: SpectrumaiArgs) -> Result<()> {
         }
     }
 
-    let groups_vec: Vec<(String, Vec<usize>)> = groups.into_iter().collect();
+    let mut groups_vec: Vec<(String, Vec<usize>)> = groups.into_iter().collect();
+    match infer_column_kind(&table.rows, group_index) {
+        ColumnKind::Int => groups_vec.sort_by_key(|(key, _)| key.parse::<i64>().unwrap_or(0)),
+        ColumnKind::Float => groups_vec.sort_by(|a, b| {
+            a.0.parse::<f64>()
+                .unwrap_or(0.0)
+                .partial_cmp(&b.0.parse::<f64>().unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }),
+        _ => {}
+    }
     let process = |(group, indices): &(String, Vec<usize>)| {
         process_group(
             group,
