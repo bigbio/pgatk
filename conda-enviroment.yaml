@@ -7,10 +7,8 @@ channels:
   - bioconda
 dependencies:
   - Click
-  - pandas
-  - PyYAML
-  - bioconda::pyopenms
-  - ratelimit
+  -   - PyYAML
+  - bioconda::  - ratelimit
   - requests
   - tqdm
   - pytest

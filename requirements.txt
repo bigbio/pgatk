@@ -1,7 +1,5 @@
 Click
-pandas
 PyYAML
-pyopenms
 ratelimit
 requests
 tqdm
