@@ -17,13 +17,12 @@ harness.
 | `ensembl-downloader`, `ncbi-downloader`, `gencode-downloader`, `gnomad-vcf-downloader`, `cosmic-downloader`, `cbioportal-downloader` | implemented |
 | `export-fasta` (graph → FASTA) | implemented, parity verified |
 | protein variation graph (`--graph-out`) | schema v1, implemented for VCF/ClinVar/cBioPortal/COSMIC |
-| `spectrumai` | implemented in Rust; byte-parity verified against Python on real mzML |
 
 Current equivalence evidence (all byte-for-byte):
 
 | Comparison | Result |
 |---|---|
-| Rust binary vs Python goldens (all commands, including downloader URL-file mode and Numpress mzML) | 30/30 |
+| Rust binary vs Python goldens (all commands, including downloader URL-file mode) | 27/27 |
 | Rust `--graph-out` + `export-fasta` vs Python goldens | 5/5 |
 | Normal outputs with `--graph-out` enabled vs flat goldens | unchanged |
 

@@ -77,12 +77,6 @@ pub enum Command {
     GenerateDecoy(GenerateDecoyArgs),
 
     #[command(
-        name = "spectrumai",
-        about = "Command to inspect MS2 spectra of single-subsititution peptide identifications"
-    )]
-    Spectrumai(SpectrumaiArgs),
-
-    #[command(
         name = "blast_get_position",
         about = "Blast peptide and refence protein database to find variation sites."
     )]
@@ -587,51 +581,6 @@ pub struct GenerateDecoyArgs {
     /// Rust-only extension: seed for reproducible shuffling.
     #[arg(long = "seed", hide = true)]
     pub seed: Option<u64>,
-}
-
-#[derive(Args, Debug)]
-pub struct SpectrumaiArgs {
-    /// Configuration YAML for spectrumai.
-    #[arg(short = 'c', long = "config_file", alias = "config-file")]
-    pub config_file: Option<String>,
-    /// Directory containing the mzML files.
-    #[arg(short = 'p', long = "mzml_path", alias = "mzml-path")]
-    pub mzml_path: Option<String>,
-    /// Comma-separated mzML files to search.
-    #[arg(short = 'f', long = "mzml_files", alias = "mzml-files")]
-    pub mzml_files: Option<String>,
-    /// Input PSM table (CSV/TSV, optionally gzip-compressed).
-    #[arg(
-        short = 'i',
-        long = "infile_name",
-        alias = "infile-name",
-        required = true
-    )]
-    pub infile_name: String,
-    /// Output table.
-    #[arg(
-        short = 'o',
-        long = "outfile_name",
-        alias = "outfile-name",
-        required = true
-    )]
-    pub outfile_name: String,
-    /// Fragment-ion tolerance (ppm by default).
-    #[arg(long = "ions_tolerance", alias = "ions-tolerance")]
-    pub ions_tolerance: Option<String>,
-    /// Number of worker processes.
-    #[arg(
-        short = 'n',
-        long = "number_of_processes",
-        alias = "number-of-processes"
-    )]
-    pub number_of_processes: Option<String>,
-    /// Interpret the ion tolerance in ppm.
-    #[arg(short = 'r', long = "relative")]
-    pub relative: bool,
-    /// Read the input as mzTab.
-    #[arg(short = 'm', long = "mztab")]
-    pub mztab: bool,
 }
 
 #[derive(Args, Debug)]

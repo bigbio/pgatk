@@ -15,8 +15,6 @@ same requested worker count rather than whole-machine saturation.
 - UniProt human proteome `UP000005640_9606.fasta` (124 MB).
 - 1,000 mutated PSMs derived from `PXD009449_Citrullin_psm.csv` for
   `blast_get_position`.
-- `spectrumai`: 200 and 2,000 PSM rows against the 119 MB ETD mzML from
-  PXD009449, plus 2,000 scans against the 977 MB `RD139_Narrow_UPS1` mzML.
 - cBioPortal: 399 real GDC TCGA-BRCA `Masked Somatic Mutation` MAF files
   (31,157 mutation rows) with the GENCODE v37 cDNA FASTA.
 - COSMIC: the licensed COSMIC export was not available on this machine. To
@@ -37,34 +35,25 @@ same requested worker count rather than whole-machine saturation.
 | `clinvar-to-proteindb`, 200k records, `-w 8` | **43.96 s / 1.29 GB** | 8m19.25s / 2.64 GB | **11.3x** |
 | `clinvar-to-proteindb`, full 2,987,354 records, `-w 8` | **10m52.21s / 4.80 GB** | not run (linear estimate from 200k: ~2h) | — |
 | `blast_get_position`, 1,000 mutated PSMs, `-n 8` | **2.51 s / 228 MB** | stopped after 13 min at 0/11 unique peptides | order of magnitude |
-| `spectrumai`, 200 PSMs / 119 MB mzML | **1.07 s / 12 MB** | 14.04 s / 183 MB | **13.1x** |
-| `spectrumai`, 2,000 PSMs / 119 MB mzML | **1.17 s / 16 MB** | 77.40 s / 198 MB | **66.2x** |
-| `spectrumai`, 2,000 scans / 977 MB mzML | **6.35 s / 50 MB** | 77.48 s / 807 MB | **12.2x** |
 | `cbioportal-to-proteindb`, 31,157 real TCGA MAFs | **3.31 s / 827 MB** | 53.58 s / 1.27 GB | **16.2x** |
 | `cosmic-to-proteindb`, 30,476 real TCGA mutations in COSMIC schema | **3.13 s / 51 MB** | 16.63 s / 217 MB | **5.3x** |
 | `vcf-to-proteindb`, 78,641 real gnomAD VEP records | **6.97 s / 19 MB** | 9.68 s / 233 MB | **1.4x** |
 
 The full ClinVar run produced **16,454,152 protein sequences** (32 GB FASTA).
 Peak RSS grows with the deduplication set and does not grow after the input
-has been consumed. The Rust `spectrumai` streams mzML spectra and keeps peaks
-only for scans referenced by the PSM table, so its memory is flat in the mzML
-file size; the Python baseline loads the complete `MSExperiment`.
 
 ## Output identity
 
-- `spectrumai` outputs are byte-identical for the 200- and 2,000-row ETD
-  cases and the 977 MB RD139 case. Python's original `flanking_ions` field
-  joined a `set`, whose order depends on `PYTHONHASHSEED`; both
-  implementations now sort that field so the result is reproducible.
 - cBioPortal (31,157 real MAFs), COSMIC-schema (30,476 real rows) and gnomAD
   VCF (78,641 records) outputs are byte-identical.
 - `generate-decoy` outputs are byte-identical (SHA-256
   `377f0f0aceb8ada9...`).
 - ClinVar 200k outputs are byte-identical to Python:
   `79b87f591772cf94b8dda4c85ebee53a0ecfecb71672f0166b174b0343c30cf4`.
-- The parity suite is 30/30 flat FASTA and 5/5 graph export. The frozen
-  goldens include a GENCODE pipe-header FASTA, a cBioPortal case with one
-  mutation recurring in two sample groups, and Numpress-linear/SLOF mzML.
+- The parity suite is 27/27 flat FASTA and 5/5 graph export. The frozen
+  goldens include a GENCODE pipe-header FASTA and a cBioPortal case with one
+  mutation recurring in two sample groups. Spectrum-based variant validation
+  and its benchmarks moved to `onsite variant`.
 
 ## Reproduce
 
@@ -79,8 +68,6 @@ python rust/benchmarks/human_scale.py \
   --gtf /Data/daicx/pgatk-bench/gencode.v37.gtf \
   --cdna-fasta /Data/daicx/pgatk-bench/ref_annot.cdna.fa \
   --assembly-report /tmp/pgatk-bench/assembly_report_chr.tsv \
-  --spectrumai-psms /Data/daicx/pgatk-bench/spectrumai_2000.csv \
-  --mzml-dir /Data/daicx/PXD009449 \
   --threads 8
 ```
 

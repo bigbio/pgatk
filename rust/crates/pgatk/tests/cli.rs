@@ -65,7 +65,6 @@ fn every_subcommand_help_succeeds() {
         "vcf-to-proteindb",
         "dnaseq-to-proteindb",
         "generate-decoy",
-        "spectrumai",
         "blast_get_position",
         "digest-mutant-protein",
         "map-peptide2genome",

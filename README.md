@@ -105,8 +105,11 @@ pgatk generate-decoy \
 |---------|-------------|
 | `digest-mutant-protein` | In silico digest of variant proteins, filter against canonical proteome to extract unique peptides |
 | `map-peptide2genome` | Map identified peptides to genomic coordinates (GFF3 output) |
-| `spectrumai` | Inspect MS2 spectra of peptide identifications |
 | `blast_get_position` | BLAST peptides against a reference database |
+
+> Spectrum-based variant validation moved to `onsite variant` in
+> [bigbio/onsite](https://github.com/bigbio/onsite). `pgatk` now focuses on
+> database construction and translation.
 
 ## Supported Variant Sources
 

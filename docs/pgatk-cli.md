@@ -1,8 +1,9 @@
 # pgatk: ProteoGenomics Analysis Toolkit
 
 The pgatk framework provides tools to perform proteogenomics analysis. All
-download, data-generation, translation and `spectrumai` commands are
-implemented in the Rust `pgatk` binary.
+download, data-generation and translation commands are implemented in the Rust
+`pgatk` binary. Spectrum-based variant validation (`spectrumai`) now lives in
+`onsite variant` in [bigbio/onsite](https://github.com/bigbio/onsite).
 
 ```bash
 $ pgatk -h
@@ -10,8 +11,8 @@ Usage: pgatk [OPTIONS] COMMAND [ARGS]...
 
   ProteoGenomics Analysis Toolkit.
 
-  All commands, including downloads and `spectrumai`, run through the Rust
-  core. Run `pgatk COMMAND -h` for command-specific options.
+  All commands, including downloads, run through the Rust core. Run
+  `pgatk COMMAND -h` for command-specific options.
 
 Options:
    --version   Show the version and exit.
@@ -34,7 +35,6 @@ Commands:
   gnomad-vcf-downloader    Download gnomAD per-chromosome VCF files in parallel
   map-peptide2genome       Map peptides to genomic coordinates (GFF3 output).
   ncbi-downloader          Download NCBI RefSeq and ClinVar reference files
-  spectrumai               Command to inspect MS2 spectra of single-subsititution peptide identifications
   threeframe-translation   Perform three-frame translation.
   vcf-to-proteindb         Generate peptides from DNA variants in VCF files.
 ```

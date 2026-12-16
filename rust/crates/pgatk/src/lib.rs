@@ -78,10 +78,6 @@ pub fn normalize_args(raw: Vec<String>) -> Vec<String> {
                 "-out" => Some("--output_database"),
                 _ => None,
             },
-            Some("spectrumai") => match token.as_str() {
-                "-ion" => Some("--ions_tolerance"),
-                _ => None,
-            },
             _ => None,
         };
         out.push(mapped.map(str::to_string).unwrap_or(token));
@@ -108,7 +104,6 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         Command::VcfToProteindb(args) => commands::vcf_to_proteindb(args),
         Command::DnaseqToProteindb(args) => commands::dnaseq_to_proteindb(args),
         Command::GenerateDecoy(args) => commands::generate_decoy(args),
-        Command::Spectrumai(args) => commands::spectrumai(args),
         Command::BlastGetPosition(args) => commands::blast_get_position(args),
         Command::DigestMutantProtein(args) => commands::digest_mutant_protein(args),
         Command::MapPeptide2Genome(args) => commands::map_peptide2genome(args),

@@ -1,8 +1,8 @@
 # Test Validations
 
 pgatk is validated with Rust unit/integration tests and frozen Python-golden
-parity checks (including a real mzML case for `spectrumai` and downloader
-fixtures). The comparator is development tooling; the shipped runtime is Rust.
+parity checks (including downloader fixtures). Spectrum-based variant
+validation is covered by `onsite variant` in bigbio/onsite. The comparator is development tooling; the shipped runtime is Rust.
 
 ## Rust core tests
 

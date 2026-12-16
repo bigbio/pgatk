@@ -23,7 +23,6 @@ pub mod gffread;
 pub mod gnomad_downloader;
 pub mod map_peptide;
 pub mod ncbi_downloader;
-mod spectrumai;
 pub mod threeframe;
 pub mod vcf_to_proteindb;
 
@@ -65,10 +64,6 @@ pub fn dnaseq_to_proteindb(args: DnaseqToProteindbArgs) -> Result<()> {
 
 pub fn generate_decoy(args: GenerateDecoyArgs) -> Result<()> {
     decoy::run(args)
-}
-
-pub fn spectrumai(args: SpectrumaiArgs) -> Result<()> {
-    spectrumai::run(args)
 }
 
 pub fn blast_get_position(args: BlastGetPositionArgs) -> Result<()> {
