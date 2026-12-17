@@ -1,5 +1,0 @@
- include *.md
- include *.txt
- include *.yaml
- recursive-include pgatk *.json
- recursive-include pgatk *.yaml

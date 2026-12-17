@@ -1,0 +1,19 @@
+# Pinned Python versions for the historical oracle that produced the committed
+# golden files. The current CI no longer installs these; see ORACLE.md for how
+# to run this environment from the pre-cleanup revision.
+biopython==1.85
+click==8.1.7
+gffutils==0.13
+numpy==1.26.4
+pandas==2.1.4
+pybedtools==0.10.0
+pyteomics==4.7.5
+PyYAML==6.0.1
+requests==2.31.0
+simplejson==3.19.2
+ratelimit==2.2.1
+pyahocorasick==2.1.0
+pyopenms==3.3.0
+tqdm==4.66.5
+setuptools<81
+pytest==7.4.4

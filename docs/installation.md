@@ -2,53 +2,53 @@
 
 ## Requirements
 
-The package requirements vary depending on the way that you want to install it (you need one of the following):
+pgatk is a Rust binary. Choose one of:
 
-- **pip**: if installation goes through pip, you will require Python3 and pip3 installed.
-- **Bioconda**: if installation goes through Bioconda, you will require that [conda is installed and configured to use bioconda channels](https://bioconda.github.io/user/index.html).
-- **Docker container**: to use pgatk from its docker container you will need [Docker](https://docs.docker.com/install/) installed.
-- **Source code**: to use and install from the source code directly, you will need to have git, Python3 and pip.
+- **Docker container**: the recommended prebuilt option; requires Docker.
+- **Source build**: requires a Rust toolchain (1.88 or newer).
+- **`gffread`**: required by `--generate-transcripts` / `--generate-cds`;
+  `bedtools` is required by the Python-golden development comparator only.
 
-## pip
+## Docker
 
-You can install pgatk with pip:
-
-```bash
-pip install pgatk
-```
-
-## Bioconda
-
-You can install pgatk with bioconda (please setup conda and the bioconda channel if you haven't first, as explained [here](https://bioconda.github.io/user/index.html)):
+The GHCR image contains the pure Rust `pgatk` binary plus `gffread` and
+`bedtools`:
 
 ```bash
-conda install pgatk
+docker pull ghcr.io/bigbio/pgatk:<tag>
+docker run --rm ghcr.io/bigbio/pgatk:<tag> pgatk --help
 ```
 
-## Available as a container
+For reproducible runs, prefer a release tag over `latest`. The image is built
+for `linux/amd64`. GitHub releases also publish prebuilt binaries for Linux
+x86_64/aarch64 and macOS x86_64/arm64.
 
-You can use the pgatk tool already setup on a Docker container. You need to choose from the available tags [here](https://quay.io/repository/biocontainers/pgatk?tab=tags) and replace it in the call below where it says `<tag>`.
+The legacy Python package on PyPI (`pgatk` 0.0.27) is frozen and no longer
+maintained; use this Rust release, the Docker image, or a prebuilt binary.
 
-```bash
-docker pull quay.io/biocontainers/pgatk:<tag>
-```
-
-!!! note
-    Biocontainers containers do not have a `latest` tag, so a docker pull/run without defining the tag will fail. For instance, a valid call would be (for version 0.0.2):
-
-    ```bash
-    docker run -it quay.io/biocontainers/pgatk:0.0.2--py_0
-    ```
-
-Inside the container, you can either use the Python interactive shell or the command line version.
-
-## Use latest source code
-
-Alternatively, for the latest version, clone this repo and go into its directory, then execute `pip3 install .`:
+## Build from source
 
 ```bash
 git clone https://github.com/bigbio/pgatk
-cd pgatk
-# you might want to create a virtualenv for pgatk before installing
-pip3 install .
+cd pgatk/rust
+cargo build --release
+./target/release/pgatk --help
+```
+
+Install it on `PATH`:
+
+```bash
+cargo install --path crates/pgatk --locked
+```
+
+## Development checks
+
+```bash
+cargo test --manifest-path rust/Cargo.toml
+cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+
+# Frozen-golden parity; the comparator is development tooling only.
+cd rust/parity
+./setup_env.sh
+./run_parity.sh
 ```

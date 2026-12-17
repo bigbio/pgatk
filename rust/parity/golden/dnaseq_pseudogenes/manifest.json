@@ -1,0 +1,26 @@
+{
+  "name": "dnaseq_pseudogenes",
+  "argv": [
+    "dnaseq-to-proteindb",
+    "--config_file",
+    "ensembl_config.yaml",
+    "--input_fasta",
+    "test.fa",
+    "--output_proteindb",
+    "dnaseq_pseudogenes.fa",
+    "--protein_prefix",
+    "pseudo_",
+    "--include_biotypes",
+    "disrupted_domain, IGC_pseudogene, IGJ_pseudogene, IG_pseudogene, IGV_pseudogene, processed_pseudogene, transcribed_processed_pseudogene, transcribed_unitary_pseudogene, transcribed_unprocessed_pseudogene, translated_processed_pseudogene, TRJ_pseudogene, unprocessed_pseudogene",
+    "--skip_including_all_cds"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "dnaseq_pseudogenes.fa": "153f174732bc775547e39beb12fd40912eb39d064a12dc99697986f02b2c818b",
+    "ensembl_config.yaml": "809e390e202a1d8f2bcb5d8ae5e625734b69aa3132dc3fda4c2611414af93dcd",
+    "test.fa": "d9bd05c8c6db1d43705a4296131f617f4c97ef24e4704cf7fd50735348b805cc"
+  }
+}

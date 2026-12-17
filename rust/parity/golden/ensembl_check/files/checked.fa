@@ -1,0 +1,12 @@
+>p1	desc
+MKVLAAGIVGLNLGGK
+>p2	p2
+MPEPTIDEK
+>p3	p3 (Contains gaps)
+M----------------K
+>p5_codon_2	p5 codon 2
+PEPTIDEK
+>p6	p6
+MKPEPTIDEK
+>p7	p7 (Contains gaps)
+MKPEPTIDE-K

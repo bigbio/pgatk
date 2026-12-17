@@ -30,7 +30,7 @@ pgatk ensembl-downloader \
     -o ensembl_human
 ```
 
-`--generate-transcripts` runs `gffread -F` after the download to produce `ensembl_human/transcripts.fa` with `CDS=` coordinate headers required for the translation steps below. It requires `gffread` in PATH (`conda install -c bioconda gffread`).
+`--generate-transcripts` runs `gffread -F` after the download to produce `ensembl_human/transcripts.fa` with `CDS=` coordinate headers required for the translation steps below. It requires `gffread` in PATH.
 
 !!! note "Primary assembly vs. alternate haplotypes"
     `ensembl-downloader` fetches the **primary-assembly GTF**
@@ -166,11 +166,11 @@ cat canonical.fa \
     > cell_type_target.fa
 
 # Generate decoy sequences
-pgatk generate-decoy \
-    --input_database cell_type_target.fa \
-    --output_database cell_type_target_decoy.fa \
-    --method decoypyrat \
-    --decoy_prefix DECOY_
+andes database \
+    --fasta cell_type_target.fa \
+    --output cell_type_target_decoy.fa \
+    --decoy-strategy decoypyrat \
+    --decoy-prefix DECOY_
 ```
 
 ### Step 6 -- Extract non-canonical unique peptides
@@ -299,11 +299,11 @@ cat ensembl_human/canonical_proteins.fa \
     ensembl_human/variant_proteins.fa \
     > ensembl_human/target.fa
 
-pgatk generate-decoy \
-    --input_database ensembl_human/target.fa \
-    --output_database ensembl_human/target_decoy.fa \
-    --method decoypyrat \
-    --decoy_prefix DECOY_
+andes database \
+    --fasta ensembl_human/target.fa \
+    --output ensembl_human/target_decoy.fa \
+    --decoy-strategy decoypyrat \
+    --decoy-prefix DECOY_
 ```
 
 The file `target_decoy.fa` is ready for database searching.
@@ -490,10 +490,10 @@ pgatk clinvar-to-proteindb \
 ### Step 4 -- Add decoy sequences
 
 ```bash
-pgatk generate-decoy \
-    --input_database clinvar_proteins.fa \
-    --output_database clinvar_target_decoy.fa \
-    --method decoypyrat
+andes database \
+    --fasta clinvar_proteins.fa \
+    --output clinvar_target_decoy.fa \
+    --decoy-strategy decoypyrat
 ```
 
 !!! tip
@@ -681,10 +681,10 @@ pgatk clinvar-to-proteindb \
 # For immunopeptidomics, use the full-length variant proteins directly:
 cat cosmic_proteins.fa clinvar_proteins.fa > neoantigen_candidates.fa
 
-pgatk generate-decoy \
-    --input_database neoantigen_candidates.fa \
-    --output_database neoantigen_target_decoy.fa \
-    --method decoypyrat
+andes database \
+    --fasta neoantigen_candidates.fa \
+    --output neoantigen_target_decoy.fa \
+    --decoy-strategy decoypyrat
 ```
 
 ---
@@ -818,10 +818,10 @@ cat canonical_proteins.fa \
     antisense_proteins.fa \
     > novel_orf_target.fa
 
-pgatk generate-decoy \
-    --input_database novel_orf_target.fa \
-    --output_database novel_orf_target_decoy.fa \
-    --method decoypyrat
+andes database \
+    --fasta novel_orf_target.fa \
+    --output novel_orf_target_decoy.fa \
+    --decoy-strategy decoypyrat
 ```
 
 !!! tip
@@ -933,16 +933,16 @@ pgatk dnaseq-to-proteindb \
 ### Add decoy for metaproteomics search
 
 ```bash
-pgatk generate-decoy \
-    --input_database metagenome_proteins.fa \
-    --output_database metagenome_target_decoy.fa \
-    --method decoypyrat
+andes database \
+    --fasta metagenome_proteins.fa \
+    --output metagenome_target_decoy.fa \
+    --decoy-strategy decoypyrat
 ```
 
 !!! note
     For very large metaproteomics databases (millions of sequences),
-    consider using `--memory_save` with `generate-decoy` to reduce memory
-    usage, or splitting the database by contig/bin before decoy generation.
+    the andes decoy builder handles large databases, or split the database by
+    contig/bin before running `andes database`.
 
 ---
 
@@ -972,10 +972,10 @@ pgatk dnaseq-to-proteindb \
 ```bash
 cat canonical_proteins.fa long_read_proteins.fa > lr_target.fa
 
-pgatk generate-decoy \
-    --input_database lr_target.fa \
-    --output_database lr_target_decoy.fa \
-    --method decoypyrat
+andes database \
+    --fasta lr_target.fa \
+    --output lr_target_decoy.fa \
+    --decoy-strategy decoypyrat
 ```
 
 ### Extract novel isoform peptides
@@ -1047,10 +1047,10 @@ pgatk dnaseq-to-proteindb \
 ```bash
 cat rice_canonical.fa rice_3frame.fa > rice_target.fa
 
-pgatk generate-decoy \
-    --input_database rice_target.fa \
-    --output_database rice_target_decoy.fa \
-    --method decoypyrat
+andes database \
+    --fasta rice_target.fa \
+    --output rice_target_decoy.fa \
+    --decoy-strategy decoypyrat
 ```
 
 ### Step 6 -- Map identified novel peptides to the genome
@@ -1085,10 +1085,10 @@ pgatk vcf-to-proteindb \
 
 # Combine and generate decoy
 cat mouse_canonical.fa mouse_variants.fa > mouse_target.fa
-pgatk generate-decoy \
-    --input_database mouse_target.fa \
-    --output_database mouse_target_decoy.fa \
-    --method decoypyrat
+andes database \
+    --fasta mouse_target.fa \
+    --output mouse_target_decoy.fa \
+    --decoy-strategy decoypyrat
 ```
 
 ---
@@ -1224,11 +1224,11 @@ pgatk ensembl-check \
     --num_aa 6
 
 # Add decoy sequences
-pgatk generate-decoy \
-    --input_database validated_target.fa \
-    --output_database proteogenomics_target_decoy.fa \
-    --method decoypyrat \
-    --decoy_prefix DECOY_
+andes database \
+    --fasta validated_target.fa \
+    --output proteogenomics_target_decoy.fa \
+    --decoy-strategy decoypyrat \
+    --decoy-prefix DECOY_
 ```
 
 ### Step 5 (optional) -- Extract unique variant peptides

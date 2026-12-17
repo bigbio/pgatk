@@ -1,0 +1,21 @@
+{
+  "name": "blast_get_position",
+  "argv": [
+    "blast_get_position",
+    "--input_psm_to_blast",
+    "psms.tsv",
+    "--output_psm",
+    "psms_out.tsv",
+    "--input_reference_database",
+    "reference.fa"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "ignore",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "psms.tsv": "a960e2fa3303233c8c62699dd4d526afe2deb0fbf23725e8a3efbc4584444fc0",
+    "psms_out.tsv": "fafccc7f06b1dfca76ea3bf76007b44524b5f675e1c9e0c783757a80881764ca",
+    "reference.fa": "91a0849ff60a4b38423366505d622e50621fc023dbaad55ba64e0f0c1784db45"
+  }
+}

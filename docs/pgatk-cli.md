@@ -1,34 +1,41 @@
-# pgatk: Python Tools for ProteoGenomics
+# pgatk: ProteoGenomics Analysis Toolkit
 
-The pgatk framework and library provides a set of tools to perform proteogenomics analysis. In order to execute a task in `pgatk` the user should use a `COMMAND` to perform the specific task and specify the task arguments:
+The pgatk framework provides tools to perform proteogenomics analysis. All
+download, data-generation and translation commands are implemented in the Rust
+`pgatk` binary. Spectrum-based variant validation (`spectrumai`) now lives in
+`onsite variant` in [bigbio/onsite](https://github.com/bigbio/onsite).
 
 ```bash
 $ pgatk -h
 Usage: pgatk [OPTIONS] COMMAND [ARGS]...
 
-  This is the main tool that gives access to all commands and options provided by the pgatk
+  ProteoGenomics Analysis Toolkit.
+
+  All commands, including downloads, run through the Rust core. Run
+  `pgatk COMMAND -h` for command-specific options.
 
 Options:
    --version   Show the version and exit.
    -h, --help  Show this message and exit.
 
 Commands:
-  cbioportal-downloader    Command to download the the cbioportal studies
-  cbioportal-to-proteindb  Command to translate cbioportal mutation data into proteindb
-  clinvar-to-proteindb     Generate protein database from ClinVar VCF + RefSeq GFF3
+  blast_get_position       Blast peptides against a reference protein database...
+  cbioportal-downloader    Command to download the cbioportal studies
+  cbioportal-to-proteindb  Translate cBioPortal mutation data into a protein database.
+  clinvar-to-proteindb     Generate a protein database from ClinVar VCF and RefSeq GFF3.
   cosmic-downloader        Command to download the cosmic mutation database
-  cosmic-to-proteindb      Command to translate Cosmic mutation data into proteindb
-  digest-mutant-protein    Digest mutant proteins and filter against canonical proteome
-  dnaseq-to-proteindb      Generate peptides based on DNA sequences
-  ensembl-check            Command to check ensembl database for stop codons, gaps
+  cosmic-to-proteindb      Translate COSMIC mutation data into a protein database.
+  digest-mutant-protein    Digest mutant proteins and filter against the canonical proteome.
+  dnaseq-to-proteindb      Generate peptides from DNA sequences.
+  ensembl-check            Check an ENSEMBL protein database for stop codons and gaps.
   ensembl-downloader       Command to download the ensembl information
+  export-fasta             Export a FASTA database from a protein variation graph.
   gencode-downloader       Download GENCODE GTF and genome FASTA
-  generate-decoy           Create decoy protein sequences using multiple methods
   gnomad-vcf-downloader    Download gnomAD per-chromosome VCF files in parallel
-  map-peptide2genome       Map peptides to genomic coordinates (GFF3 output)
+  map-peptide2genome       Map peptides to genomic coordinates (GFF3 output).
   ncbi-downloader          Download NCBI RefSeq and ClinVar reference files
-  threeframe-translation   Command to perform 3'frame translation
-  vcf-to-proteindb         Generate peptides based on DNA variants VCF files
+  threeframe-translation   Perform three-frame translation.
+  vcf-to-proteindb         Generate peptides from DNA variants in VCF files.
 ```
 
 ## Data Downloader Tools
@@ -73,6 +80,7 @@ Usage: pgatk ensembl-downloader [OPTIONS]
     --generate-transcripts          Run gffread after download to produce transcripts.fa
                                     with CDS= headers (requires gffread in PATH and
                                     the genome assembly; no effect with --skip_gtf)
+    --force                         Re-download files that already exist
     -h, --help                      Show this message and exit.
 ```
 
@@ -687,46 +695,19 @@ Usage: pgatk dnaseq-to-proteindb [OPTIONS]
         --num_orfs_complement 3
     ```
 
-### Generate Decoy Database
+### Decoy Generation
 
-`generate-decoy` command enables generation of decoy databases for any given protein sequence database. Decoy databases are needed to evaluate significance of spectra-sequence matching scores in proteomics mass spectrometry experiments.
-
-*DecoyPYrat* is integrated into `pgatk` as the standard method for generating decoy sequences. In addition to reversing the target sequences, the tool replaces the cleavage with preceding amino acids. Also, it checks for the presence of the reversed sequence in the target sequences and if found, *DecoyPYrat* shuffles the sequences to avoid target-decoy sequence matches. For more information please read the *DecoyPYrat* manual available at: [https://www.sanger.ac.uk/science/tools/decoypyrat](https://www.sanger.ac.uk/science/tools/decoypyrat).
-
-#### Command Options
+Decoy generation moved to `andes database` in [bigbio/andes](https://github.com/bigbio/andes):
+the four pgatk methods are selected with
+`--decoy-strategy protein-reverse|protein-shuffle|decoypyrat|pgdbdeep`.
 
 ```bash
-$ pgatk generate-decoy -h
-Usage: pgatk generate-decoy [OPTIONS]
-
-  Optional parameters:
-    -c, --config_file TEXT          Configuration file for decoy generation
-    -in, --input_database TEXT      FASTA file of target protein sequences (*.fasta|*.fa)
-    -out, --output_database TEXT    Output file for decoy database
-    -m, --method TEXT               Decoy generation method (default: protein-reverse)
-    -d, --decoy_prefix TEXT         Accession prefix for decoy proteins (Default: DECOY_)
-    -e, --enzyme TEXT               Cleavage enzyme name (Default: Trypsin)
-    --cleavage_position [c|n]       Cleavage position (Default: c)
-    -s, --max_missed_cleavages INT  Maximum allowed missed cleavages
-    --min_peptide_length INTEGER    Minimum peptide length (Default: 5)
-    --max_peptide_length INTEGER    Maximum peptide length (Default: 100)
-    --max_iterations INTEGER        Maximum shuffle iterations
-    --do_not_shuffle                Turn OFF shuffling of decoy peptides (flag)
-    --do_not_switch                 Turn OFF cleavage-site switching (flag)
-    --temp_file TEXT                Temporary file for decoys prior to shuffling
-    --no_isobaric                   Do not make decoy peptides isobaric (flag)
-    --keep_target_hits              Keep peptides duplicated in target and decoy (flag)
-    --memory_save                   Slower but uses less memory (flag)
-    -h, --help                      Show this message and exit.
+andes database \
+    --fasta variant_proteins.fa \
+    --output target_decoy.fa \
+    --decoy-strategy decoypyrat \
+    --decoy-prefix DECOY_
 ```
-
-#### Examples
-
-- Generate decoy sequences for a protein database:
-
-    ```bash
-    pgatk generate-decoy -c config/protein_decoy.yaml --input_database proteindb.fa --output_database decoy_proteindb.fa
-    ```
 
 ## Post-Processing Utilities
 

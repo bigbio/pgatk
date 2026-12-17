@@ -1,0 +1,29 @@
+{
+  "name": "cbioportal_grch38_parallel",
+  "argv": [
+    "cbioportal-to-proteindb",
+    "--config_file",
+    "cbioportal_config.yaml",
+    "--input_mutation",
+    "mutations.txt",
+    "--input_fasta",
+    "transcripts.fa",
+    "--gff",
+    "annotation.gff",
+    "--output_db",
+    "cbio38_parallel.fa",
+    "-w",
+    "2"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "annotation.gff": "b0d52c6d72bb0818f5aa132cb5fa9062ae96c0d0362e6687b8a17120cee6f185",
+    "cbio38_parallel.fa": "6e55ab681e0e3e7835c7e6258091aad95c711f00dc7451f3c54cbee40e3332bb",
+    "cbioportal_config.yaml": "bc6ae5afce87eb8c3b8d7b2fc8d0777bd7b18405e2751321cf52722f43f0b025",
+    "mutations.txt": "cced527df04a052460d0dd9347a5eb5ece9dbf328496f37d013bf7ebd46ce27e",
+    "transcripts.fa": "91aeb1e1a2274c8068d5821258048012810bf4966e186d35f797b9aca8a47fbd"
+  }
+}

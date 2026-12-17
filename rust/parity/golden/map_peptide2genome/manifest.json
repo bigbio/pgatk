@@ -1,0 +1,27 @@
+{
+  "name": "map_peptide2genome",
+  "argv": [
+    "map-peptide2genome",
+    "-i",
+    "peptides.tsv",
+    "-g",
+    "mini.gtf",
+    "-f",
+    "proteins.fa",
+    "-m",
+    "idmap.tsv",
+    "-o",
+    "peptides.gff3"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "ignore",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "idmap.tsv": "2322456f708839ed222753ed018a9ee08f31941bd1cbb33285c31b9e8b63bc4b",
+    "mini.gtf": "c37257b173f05aafa55b418104a4c2284d2d27366ced6c113a13c3617c95cd0f",
+    "peptides.gff3": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "peptides.tsv": "c6399aa278d5d35485a4c402e8f446b5cd1266040cddab280ce74b8862961020",
+    "proteins.fa": "afd223188e8103f4f1b40bbad58316e6957a253469362575c2a65b15f80afc42"
+  }
+}

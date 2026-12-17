@@ -1,0 +1,31 @@
+{
+  "name": "vcf_to_proteindb_notannotated",
+  "argv": [
+    "vcf-to-proteindb",
+    "--config_file",
+    "ensembl_config.yaml",
+    "--vcf",
+    "test.vcf",
+    "--input_fasta",
+    "test.fa",
+    "--gene_annotations_gtf",
+    "test.gtf",
+    "--output_proteindb",
+    "vcf_to_proteindb_notannotated.fa",
+    "--protein_prefix",
+    "varsample",
+    "--annotation_field_name",
+    ""
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "ensembl_config.yaml": "809e390e202a1d8f2bcb5d8ae5e625734b69aa3132dc3fda4c2611414af93dcd",
+    "test.fa": "d9bd05c8c6db1d43705a4296131f617f4c97ef24e4704cf7fd50735348b805cc",
+    "test.gtf": "04d74b0c71222ee027c587343d42852130ac5444f5285dcf8ac11195cc18151a",
+    "test.vcf": "bcee3b5201cf4a5305957d86a2eaf8f4b11dfd645f78e888181023d2505e19cc",
+    "vcf_to_proteindb_notannotated.fa": "5cb7f9930296e5da289ce49b45918beb9c0b0ba020bef6046add0d53d576a5ed"
+  }
+}

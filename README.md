@@ -1,12 +1,8 @@
 # pgatk -- ProteoGenomics Analysis Toolkit
 
-![Python application](https://github.com/bigbio/pgatk/workflows/Python%20application/badge.svg)
-[![install with bioconda](https://img.shields.io/badge/install%20with-bioconda-brightgreen.svg?style=flat)](http://bioconda.github.io/recipes/pgatk/README.html)
 [![Codacy Badge](https://app.codacy.com/project/badge/Grade/f6d030fd7d69413987f7265a01193324)](https://www.codacy.com/gh/bigbio/pgatk/dashboard?utm_source=github.com&amp;utm_medium=referral&amp;utm_content=bigbio/pgatk&amp;utm_campaign=Badge_Grade)
-[![PyPI version](https://badge.fury.io/py/pgatk.svg)](https://badge.fury.io/py/pgatk)
-![PyPI - Downloads](https://img.shields.io/pypi/dm/pgatk)
 
-**pgatk** is a Python toolkit for building proteogenomics protein sequence databases. It downloads, translates, and combines variant and non-canonical sequences from multiple genomic sources into search-ready FASTA databases compatible with all major proteomics search engines.
+**pgatk** is a Rust proteogenomics toolkit. It downloads, translates, and combines variant and non-canonical sequences from multiple genomic sources into search-ready FASTA databases compatible with all major proteomics search engines.
 
 ## Key Features
 
@@ -14,30 +10,36 @@
 - **Non-canonical ORF discovery** -- Three-frame and six-frame translation of lncRNAs, pseudogenes, antisense transcripts, and alternative reading frames
 - **Any species** -- Supports all organisms available in ENSEMBL (human, mouse, rice, wheat, etc.)
 - **Search engine compatible** -- Output FASTA files work with MaxQuant, SearchGUI, MSFragger, Comet, DIA-NN, and Proteome Discoverer
-- **Decoy generation** -- Multiple target-decoy strategies (DecoyPYrat, protein-reverse, protein-shuffle)
 - **Peptide-to-genome mapping** -- Map identified peptides back to genomic coordinates (GFF3) for genome browser visualization
 - **ClinVar without VEP** -- ClinVar pipeline uses BedTools interval overlap, no VEP annotation required
 
 ## Installation
 
-### pip (recommended)
+### Docker (recommended)
 
 ```bash
-pip install pgatk
+docker pull ghcr.io/bigbio/pgatk:latest
+docker run --rm ghcr.io/bigbio/pgatk:latest pgatk --help
 ```
 
-### Bioconda
+The published image is a pure Rust binary with `gffread` and `bedtools`;
+use a release tag (for example `0.1.0`) for reproducible runs. It is built for
+`linux/amd64`. Prebuilt binaries for Linux and macOS are attached to GitHub
+releases.
 
-```bash
-conda install -c bioconda pgatk
-```
+The legacy Python `pgatk` package on PyPI (0.0.27) is frozen and no longer
+maintained; use this Rust release instead. SpectrumAI moved to `onsite variant`
+and decoy generation moved to `andes database`.
 
-### From source
+### Build from source
 
 ```bash
 git clone https://github.com/bigbio/pgatk.git
-cd pgatk
-pip install .
+cd pgatk/rust
+cargo build --release
+./target/release/pgatk --help
+# or install into ~/.cargo/bin:
+cargo install --path crates/pgatk --locked
 ```
 
 ## Quick Start
@@ -60,11 +62,12 @@ pgatk vcf-to-proteindb \
     --gene_annotations_gtf ensembl_human/Homo_sapiens.GRCh38.*.gtf.gz \
     --output_proteindb variant_proteins.fa
 
-# 4. Generate target-decoy database
-pgatk generate-decoy \
-    --input variant_proteins.fa \
+# 4. Generate target-decoy database (decoy generation lives in andes)
+andes database \
+    --fasta variant_proteins.fa \
     --output target_decoy.fa \
-    --method decoypyrat
+    --decoy-strategy decoypyrat \
+    --decoy-prefix DECOY_
 ```
 
 ## Commands
@@ -98,7 +101,6 @@ pgatk generate-decoy \
 
 | Command | Description |
 |---------|-------------|
-| `generate-decoy` | Generate decoy sequences (methods: `decoypyrat`, `protein-reverse`, `protein-shuffle`, `pgdbdeep`) |
 | `ensembl-check` | Validate protein database -- filter short sequences, handle stop codons |
 
 ### Post-Processing
@@ -107,8 +109,14 @@ pgatk generate-decoy \
 |---------|-------------|
 | `digest-mutant-protein` | In silico digest of variant proteins, filter against canonical proteome to extract unique peptides |
 | `map-peptide2genome` | Map identified peptides to genomic coordinates (GFF3 output) |
-| `spectrumai` | Inspect MS2 spectra of peptide identifications |
 | `blast_get_position` | BLAST peptides against a reference database |
+
+> Decoy generation moved to `andes database` in
+> [bigbio/andes](https://github.com/bigbio/andes) (`--decoy-strategy
+> protein-reverse|protein-shuffle|decoypyrat|pgdbdeep`), and spectrum-based
+> variant validation moved to `onsite variant` in
+> [bigbio/onsite](https://github.com/bigbio/onsite). `pgatk` now focuses on
+> database construction and translation.
 
 ## Supported Variant Sources
 
@@ -139,16 +147,12 @@ Detailed end-to-end workflows are available in [docs/use-cases.md](docs/use-case
 ## Project Structure
 
 ```
-pgatk/
-├── commands/           # CLI command definitions (Click)
-├── ensembl/            # ENSEMBL data download and VCF translation
-├── cgenomes/           # COSMIC and cBioPortal handling
-├── clinvar/            # ClinVar variant translation
-├── proteogenomics/     # Spectral validation tools
-├── proteomics/         # Protein database utilities (decoy generation)
-├── db/                 # Peptide digestion and genome mapping
-├── config/             # YAML configuration files
-└── toolbox/            # Shared utilities
+rust/
+├── crates/pgatk/       # Rust CLI, downloads, generation/translation commands
+├── crates/pgatk-core/  # FASTA, translation, GFF, VCF, variants, cleavage
+├── crates/pgatk-graph/ # protein variation graph and FASTA export
+├── config/             # bundled YAML configuration files
+└── parity/             # frozen goldens and development-only Python comparators
 ```
 
 ## Full Documentation
@@ -169,8 +173,12 @@ If you use pgatk in your research, please cite:
 ```bash
 git clone https://github.com/bigbio/pgatk.git
 cd pgatk
-pip install -e ".[dev]"
-pytest
+
+# Rust tests
+cargo test --manifest-path rust/Cargo.toml
+
+# Frozen-golden parity (development-only Python comparator)
+cd rust/parity && ./setup_env.sh && ./run_parity.sh
 ```
 
 ## License

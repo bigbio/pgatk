@@ -1,0 +1,26 @@
+{
+  "name": "dnaseq_altorfs",
+  "argv": [
+    "dnaseq-to-proteindb",
+    "--config_file",
+    "ensembl_config.yaml",
+    "--input_fasta",
+    "test.fa",
+    "--output_proteindb",
+    "dnaseq_altorfs.fa",
+    "--protein_prefix",
+    "altorf_",
+    "--include_biotypes",
+    "altORFs",
+    "--skip_including_all_cds"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "dnaseq_altorfs.fa": "060ded6e3e4c5d83a32e29850ce2a3f8aed25caefdf5fdb4929c9d20982fa46c",
+    "ensembl_config.yaml": "809e390e202a1d8f2bcb5d8ae5e625734b69aa3132dc3fda4c2611414af93dcd",
+    "test.fa": "d9bd05c8c6db1d43705a4296131f617f4c97ef24e4704cf7fd50735348b805cc"
+  }
+}

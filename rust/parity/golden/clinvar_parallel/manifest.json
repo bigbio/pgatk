@@ -1,0 +1,29 @@
+{
+  "name": "clinvar_parallel",
+  "argv": [
+    "clinvar-to-proteindb",
+    "--vcf",
+    "mini_clinvar.vcf",
+    "--gff",
+    "mini_refseq.gff",
+    "--fasta",
+    "mini_refseq_protein.faa",
+    "--assembly-report",
+    "mini_assembly_report.txt",
+    "--output",
+    "clinvar_parallel.fa",
+    "-w",
+    "2"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "clinvar_parallel.fa": "e56484208f64d5dac9a10f65aa4d43c4db744bf3939fd2cfa2cea8cbef8f94c6",
+    "mini_assembly_report.txt": "bebb8ba5fcd3a33de1df4d808b67b6d9147c0aa01f1614023ddd238a91382533",
+    "mini_clinvar.vcf": "2b3ac4653546f080d83ee9baaa1eb88b1aa964412e1d9bd1440062451e47f2e0",
+    "mini_refseq.gff": "bcdc7f8e995805a06068923a1bb9748cccd78cddd69c4f455172b3e030681f7e",
+    "mini_refseq_protein.faa": "c88a9c9fae7f0d794ae060ccbddad42c20037b29af2b376f180169e55876385c"
+  }
+}

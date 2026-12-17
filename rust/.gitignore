@@ -1,0 +1,12 @@
+/target
+/parity/.venv
+/parity/tools
+/parity/work
+/parity/golden.tmp
+/parity/work-rs
+/parity/work-graph
+/parity/work-bridge
+/parity/bench-py
+/parity/bench-rs
+/.cargo/config.toml
+/parity/golden/*/stderr.txt

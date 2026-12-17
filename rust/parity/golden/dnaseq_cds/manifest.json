@@ -1,0 +1,21 @@
+{
+  "name": "dnaseq_cds",
+  "argv": [
+    "dnaseq-to-proteindb",
+    "--config_file",
+    "ensembl_config.yaml",
+    "--input_fasta",
+    "test.fa",
+    "--output_proteindb",
+    "dnaseq_cds.fa"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "exact",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "dnaseq_cds.fa": "6c1933a0fad5ead96fb097b8824680a32adb9f658dbb215ee5ac2cf26a317dc5",
+    "ensembl_config.yaml": "809e390e202a1d8f2bcb5d8ae5e625734b69aa3132dc3fda4c2611414af93dcd",
+    "test.fa": "d9bd05c8c6db1d43705a4296131f617f4c97ef24e4704cf7fd50735348b805cc"
+  }
+}

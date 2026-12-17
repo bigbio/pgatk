@@ -1,5 +1,5 @@
 site_name: PGATK - ProteoGenomics Analysis ToolKit
-site_description: Python tools for proteogenomics data analysis
+site_description: Rust tools for proteogenomics data analysis
 site_author: BigBio Team
 
 site_url: https://pgatk.quantms.org/
@@ -105,8 +105,5 @@ extra:
     - icon: fontawesome/brands/github
       link: https://github.com/bigbio/pgatk
       name: GitHub Repository
-    - icon: fontawesome/brands/python
-      link: https://pypi.org/project/pgatk/
-      name: PyPI Package
 
 copyright: Copyright &copy; 2020-2026 BigBio Team

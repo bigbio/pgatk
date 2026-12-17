@@ -1,0 +1,21 @@
+{
+  "name": "digest_mutant_protein",
+  "argv": [
+    "digest-mutant-protein",
+    "-i",
+    "mutants.fa",
+    "-f",
+    "reference.fa",
+    "-o",
+    "unique.fa"
+  ],
+  "expected_exit": 0,
+  "stdout_mode": "ignore",
+  "nondeterministic": false,
+  "exit_code": 0,
+  "files": {
+    "mutants.fa": "57ca2746468d64859d63117fad5cc88d0ad8b305da76d07a4c79873ce63381b0",
+    "reference.fa": "7e245cef95aaceef742e50d021e28d7b2ee6c25f787f893c60a12c9433a69291",
+    "unique.fa": "ab39ac5c3590124f6be108a8df53ebad57f0bdb532d17e5db92959cab8e971af"
+  }
+}
