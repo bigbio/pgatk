@@ -1,8 +1,7 @@
 //! Minimal stderr logger matching pgatk's Python log line shape.
 //!
-//! Log text is not part of the byte-for-byte parity contract (timestamps and
-//! Python module names differ), but the level, logger name and message values
-//! are useful for diagnosing parity runs.
+//! Log text is not part of the byte-for-byte parity contract, but the level,
+//! logger name and message values are useful for diagnosing runs.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -17,7 +16,7 @@ const WARNING: u8 = 30;
 const ERROR: u8 = 40;
 
 static LEVEL: AtomicU8 = AtomicU8::new(DEBUG);
-const LOGGER_NAME: &str = "pgatk.toolbox.general";
+const LOGGER_NAME: &str = "pgatk";
 
 pub fn set_level(level: u8) {
     LEVEL.store(level, Ordering::Relaxed);

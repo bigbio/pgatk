@@ -1,6 +1,6 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-pub const VERSION: &str = "0.0.27";
+pub const VERSION: &str = "0.1.0";
 
 #[derive(Parser, Debug)]
 #[command(

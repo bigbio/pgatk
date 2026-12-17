@@ -20,7 +20,7 @@ RUN cargo build --release --locked --manifest-path rust/Cargo.toml -p pgatk
 # invokes for transcript/CDS generation.
 FROM debian:bookworm-slim
 
-ARG PGATK_VERSION=0.0.27
+ARG PGATK_VERSION=0.1.0
 
 LABEL org.opencontainers.image.title="pgatk" \
       org.opencontainers.image.description="ProteoGenomics Analysis Toolkit" \

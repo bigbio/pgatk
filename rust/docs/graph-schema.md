@@ -86,7 +86,7 @@ Many-to-one provenance is intentional: one alteration can have many origins.
 ```json
 {
   "schema_version": 1,
-  "pgatk_version": "0.0.27",
+  "pgatk_version": "0.1.0",
   "reference_proteome_md5": "<md5 of sorted protein sequence md5s>",
   "assembly": "GRCh38",
   "annotation_release": "110",

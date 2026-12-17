@@ -143,15 +143,17 @@ pub fn run(args: CosmicDownloaderArgs) -> Result<()> {
     Ok(())
 }
 
+fn redact_url(url: &str) -> &str {
+    url.split('?').next().unwrap_or(url)
+}
+
 fn download_file(api_url: &str, local_file: &str, token: &str) -> Result<()> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(30))
-        .build();
-    let response = agent
+    let response = crate::commands::http::api_agent()
         .get(api_url)
+        .timeout(Duration::from_secs(30))
         .set("Authorization", token)
         .call()
-        .map_err(|e| anyhow!("COSMIC API request failed for {api_url}: {e}"))?;
+        .map_err(|e| anyhow!("COSMIC API request failed for {}: {e}", redact_url(api_url)))?;
     if response.status() != 200 {
         bail!(
             "COSMIC API request failed: HTTP {} for {}",
@@ -171,36 +173,59 @@ fn download_file(api_url: &str, local_file: &str, token: &str) -> Result<()> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("COSMIC API response has no 'url' key"))?;
 
-    // The S3 archive can be many GB; do not reuse the JSON call's 30 s timeout.
-    let s3_agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(30))
-        .build();
-    let response = s3_agent
+    // The S3 archive can be many GB; use the download agent (connect 30 s,
+    // read/write inactivity 300 s) instead of the JSON call's 30 s deadline.
+    let response = match crate::commands::http::download_agent()
         .get(download_url)
         .call()
-        .map_err(|e| anyhow!("COSMIC S3 download failed: {e}"))?;
+    {
+        Ok(response) => response,
+        Err(ureq::Error::Status(code, _)) => bail!(
+            "COSMIC S3 download failed: HTTP {code} for {}",
+            redact_url(download_url)
+        ),
+        Err(ureq::Error::Transport(transport)) => {
+            let detail = match transport.message() {
+                Some(message) => format!("{}: {message}", transport.kind()),
+                None => transport.kind().to_string(),
+            };
+            bail!(
+                "COSMIC S3 download failed for {}: {detail}",
+                redact_url(download_url)
+            );
+        }
+    };
     if response.status() != 200 {
-        let redacted = download_url.split('?').next().unwrap_or(download_url);
         bail!(
             "COSMIC S3 download failed: HTTP {} for {}",
             response.status(),
-            redacted
+            redact_url(download_url)
         );
     }
     let mut reader = response.into_reader();
     let part = format!("{local_file}.part");
     let mut out = File::create(&part)?;
     let mut buf = vec![0u8; 1024 * 1024];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
+    let copy_result = (|| -> Result<()> {
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])?;
         }
-        out.write_all(&buf[..n])?;
-    }
-    out.flush()?;
+        out.flush()?;
+        Ok(())
+    })();
     drop(out);
-    std::fs::rename(&part, local_file)?;
+    if let Err(e) = copy_result {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&part, local_file) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e.into());
+    }
 
     if local_file.ends_with(".tar") {
         let extract_dir = Path::new(local_file)

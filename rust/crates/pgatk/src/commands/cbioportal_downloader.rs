@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context, Result};
 use pgatk_core::config::{self, as_bool, as_string, Params};
 use pgatk_core::logging;
+use rayon::prelude::*;
 use serde_yaml::Value;
 
 use crate::cli::CbioportalDownloaderArgs;
@@ -97,7 +98,7 @@ fn json_str_or(value: &serde_json::Value, default: &str) -> String {
 }
 
 fn get_json(url: &str, accept_json: bool, timeout: Duration) -> Result<ureq::Response> {
-    let mut request = ureq::get(url).timeout(timeout);
+    let mut request = crate::commands::http::api_agent().get(url).timeout(timeout);
     if accept_json {
         request = request.set("Accept", "application/json");
     }
@@ -113,25 +114,34 @@ fn json_body(response: ureq::Response) -> Result<serde_json::Value> {
     serde_json::from_str(&text).map_err(|e| anyhow!("could not parse JSON (HTTP {status}): {e}"))
 }
 
-fn get_sample_ids(base_url: &str, study_id: &str) -> Vec<String> {
+fn get_sample_ids(base_url: &str, study_id: &str) -> Result<Vec<String>> {
+    let mut last_error = None;
     for list_id in [format!("{study_id}_sequenced"), format!("{study_id}_all")] {
         let url = format!("{base_url}/sample-lists/{list_id}/sample-ids");
-        if let Ok(response) = get_json(&url, true, Duration::from_secs(30)) {
-            if response.status() == 200 {
-                if let Ok(serde_json::Value::Array(items)) = json_body(response) {
-                    return items
+        match get_json(&url, true, Duration::from_secs(30)) {
+            Ok(response) if response.status() == 200 => match json_body(response) {
+                Ok(serde_json::Value::Array(items)) => {
+                    return Ok(items
                         .iter()
                         .map(json_str)
                         .filter(|s| !s.is_empty())
-                        .collect();
+                        .collect());
                 }
+                Ok(_) => {
+                    last_error = Some(anyhow!(
+                        "sample list response for study '{study_id}' is not a JSON array"
+                    ));
+                }
+                Err(e) => last_error = Some(e),
+            },
+            Ok(response) => {
+                last_error = Some(anyhow!("HTTP {} for {url}", response.status()));
             }
+            Err(e) => last_error = Some(e),
         }
     }
-    logging::warning(&format!(
-        "Could not retrieve sample list for study '{study_id}'"
-    ));
-    Vec::new()
+    Err(last_error
+        .unwrap_or_else(|| anyhow!("Could not retrieve sample list for study '{study_id}'")))
 }
 
 fn fetch_study_mutations(base_url: &str, study_id: &str) -> Result<Vec<serde_json::Value>> {
@@ -163,7 +173,8 @@ fn fetch_study_mutations(base_url: &str, study_id: &str) -> Result<Vec<serde_jso
     };
     logging::info(&format!("Using molecular profile '{profile_id}'"));
 
-    let sample_ids = get_sample_ids(base_url, study_id);
+    let sample_ids = get_sample_ids(base_url, study_id)
+        .with_context(|| format!("failed to retrieve sample list for study '{study_id}'"))?;
     if sample_ids.is_empty() {
         logging::warning(&format!("No samples found for study '{study_id}'"));
         return Ok(Vec::new());
@@ -189,7 +200,8 @@ fn fetch_study_mutations(base_url: &str, study_id: &str) -> Result<Vec<serde_jso
         let url = format!(
             "{base_url}/mutations/fetch?molecularProfileId={profile_id}&projection=DETAILED&pageSize={PAGE_SIZE}&pageNumber={page}"
         );
-        let response = ureq::post(&url)
+        let response = crate::commands::http::api_agent()
+            .post(&url)
             .set("Content-Type", "application/json")
             .set("Accept", "application/json")
             .timeout(Duration::from_secs(120))
@@ -402,38 +414,29 @@ fn download_one_study(
     base_url: &str,
     output_root: &Path,
     study_id: &str,
-    url_file: Option<&mut File>,
-) -> Option<String> {
+) -> Result<Option<String>> {
     let study_dir = output_root.join(study_id);
-    if let Err(e) = std::fs::create_dir_all(&study_dir) {
-        logging::error(&format!("cannot create {}: {e}", study_dir.display()));
-        return None;
-    }
+    std::fs::create_dir_all(&study_dir)
+        .with_context(|| format!("cannot create {}", study_dir.display()))?;
     let out_path = study_dir.join("data_mutations.txt");
     logging::info(&format!(
         "Fetching mutations for study '{study_id}' via cBioPortal API ..."
     ));
-    let mutations = match fetch_study_mutations(base_url, study_id) {
-        Ok(v) => v,
-        Err(e) => {
-            logging::error(&format!(
-                "Failed to fetch mutations for study '{study_id}': {e}"
-            ));
-            return None;
-        }
-    };
+    let mutations = fetch_study_mutations(base_url, study_id)
+        .with_context(|| format!("failed to fetch mutations for study '{study_id}'"))?;
     if mutations.is_empty() {
         logging::warning(&format!("No mutations returned for study '{study_id}'"));
-        return None;
+        return Ok(None);
     }
-    let file = File::create(&out_path).ok()?;
+    let file =
+        File::create(&out_path).with_context(|| format!("cannot create {}", out_path.display()))?;
     let mut out = std::io::BufWriter::new(file);
-    writeln!(out, "{}", MAF_HEADER.join("\t")).ok()?;
+    writeln!(out, "{}", MAF_HEADER.join("\t"))?;
     for m in &mutations {
         let row = mutation_to_row(m);
-        writeln!(out, "{}", row.join("\t")).ok()?;
+        writeln!(out, "{}", row.join("\t"))?;
     }
-    out.flush().ok()?;
+    out.flush()?;
     logging::info(&format!(
         "Wrote {} mutations to {}",
         mutations.len(),
@@ -442,11 +445,7 @@ fn download_one_study(
 
     fetch_clinical_data(base_url, study_id, &study_dir);
 
-    let path = out_path.to_string_lossy().into_owned();
-    if let Some(file) = url_file {
-        let _ = writeln!(file, "{path}");
-    }
-    Some(path)
+    Ok(Some(out_path.to_string_lossy().into_owned()))
 }
 
 fn parse_study_ids(raw: &str) -> Vec<String> {
@@ -484,10 +483,9 @@ pub fn run(args: CbioportalDownloaderArgs) -> Result<()> {
     if args.list_studies {
         pipeline.insert("list_studies".to_string(), Value::from(true));
     }
-    pipeline.insert(
-        "multithreading".to_string(),
-        Value::from(args.multithreading),
-    );
+    if args.multithreading {
+        pipeline.insert("multithreading".to_string(), Value::from(true));
+    }
     let params = Params::new("cbioportal_data_downloader", yaml, pipeline);
 
     let output_dir = as_string(&cfg_value(
@@ -508,7 +506,7 @@ pub fn run(args: CbioportalDownloaderArgs) -> Result<()> {
         Value::from("studies"),
     ))
     .unwrap_or_else(|| "studies".to_string());
-    let _multithreading =
+    let multithreading =
         as_bool(&cfg_value(&params, "multithreading", Value::from(true))).unwrap_or(true);
 
     std::fs::create_dir_all(&output_dir)?;
@@ -526,27 +524,57 @@ pub fn run(args: CbioportalDownloaderArgs) -> Result<()> {
 
     if let Some(download_study) = args.download_study.as_deref() {
         let path = PathBuf::from(&output_dir);
-        if !download_study.contains("all") {
-            if !studies_text.contains(download_study) {
+        let available = parse_study_ids(&studies_text);
+        let requested: Vec<String> = if download_study == "all" {
+            available
+        } else {
+            if !available.iter().any(|id| id == download_study) {
                 bail!(
                     "The following study accession '{}' is not present in cBioPortal Studies",
                     download_study
                 );
             }
-            let mut url_file = match args.url_file.as_deref() {
-                Some(p) => Some(File::create(p)?),
-                None => None,
+            vec![download_study.to_string()]
+        };
+        let results: Vec<(String, Result<Option<String>>)> =
+            if multithreading && requested.len() > 1 {
+                requested
+                    .par_iter()
+                    .map(|id| (id.clone(), download_one_study(&base_url, &path, id)))
+                    .collect()
+            } else {
+                requested
+                    .iter()
+                    .map(|id| (id.clone(), download_one_study(&base_url, &path, id)))
+                    .collect()
             };
-            download_one_study(&base_url, &path, download_study, url_file.as_mut());
-        } else {
-            let ids = parse_study_ids(&studies_text);
-            let mut url_file = match args.url_file.as_deref() {
-                Some(p) => Some(File::create(p)?),
-                None => None,
-            };
-            for id in ids {
-                download_one_study(&base_url, &path, &id, url_file.as_mut());
+        let mut succeeded = Vec::new();
+        let mut failures = Vec::new();
+        for (id, result) in results {
+            match result {
+                Ok(Some(path)) => succeeded.push(path),
+                Ok(None) => {}
+                Err(e) => {
+                    logging::error(&format!(
+                        "Failed to fetch mutations for study '{id}': {e:#}"
+                    ));
+                    failures.push(format!("{id}: {e:#}"));
+                }
             }
+        }
+        if let Some(p) = args.url_file.as_deref() {
+            let mut url_file = File::create(p)?;
+            for path in &succeeded {
+                writeln!(url_file, "{path}")?;
+            }
+            url_file.flush()?;
+        }
+        if !failures.is_empty() {
+            bail!(
+                "failed to download {} study/studies: {}",
+                failures.len(),
+                failures.join("; ")
+            );
         }
     }
 

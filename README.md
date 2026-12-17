@@ -23,8 +23,13 @@ docker run --rm ghcr.io/bigbio/pgatk:latest pgatk --help
 ```
 
 The published image is a pure Rust binary with `gffread` and `bedtools`;
-use a release tag (for example `0.0.27`) for reproducible runs. It is built for
-`linux/amd64`.
+use a release tag (for example `0.1.0`) for reproducible runs. It is built for
+`linux/amd64`. Prebuilt binaries for Linux and macOS are attached to GitHub
+releases.
+
+The legacy Python `pgatk` package on PyPI (0.0.27) is frozen and no longer
+maintained; use this Rust release instead. SpectrumAI moved to `onsite variant`
+and decoy generation moved to `andes database`.
 
 ### Build from source
 

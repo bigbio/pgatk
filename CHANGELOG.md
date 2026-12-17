@@ -1,5 +1,37 @@
 # Changelog
 
+## [v0.1.0](https://github.com/bigbio/pgatk/tree/v0.1.0) (2026-12-17)
+
+**Breaking changes / migration:**
+
+- `pgatk` is now a Rust-only distribution. The Python package, Python API,
+  `pip install pgatk`, PyO3 bindings, and `pgatk spectrumai` were removed.
+  The legacy PyPI `pgatk` 0.0.27 project is frozen and no longer maintained;
+  install this release from the Docker image (`ghcr.io/bigbio/pgatk:0.1.0`),
+  a GitHub release binary, or `cargo install --path rust/crates/pgatk --locked`.
+- Spectrum-based variant validation moved to `onsite variant` in
+  [bigbio/onsite](https://github.com/bigbio/onsite).
+- Decoy generation moved to `andes database` in
+  [bigbio/andes](https://github.com/bigbio/andes); use
+  `--decoy-strategy protein-reverse|protein-shuffle|decoypyrat|pgdbdeep` to
+  select one of the byte-compatible pgatk algorithms.
+
+**Fixed / improved:**
+
+- Downloader HTTP client now honours `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`
+  and the operating-system CA store; COSMIC S3 errors redact pre-signed URLs
+  and transfers have read/write timeouts.
+- All downloaders exit non-zero when any requested file fails; GENCODE URLs
+  include the release number and GRCh37 Ensembl paths/GTF names are correct.
+- Minus-strand partial-codon variants are skipped without frameshifting or
+  returning a reversed reference sequence.
+- cBioPortal study matching is exact (including `all`) and
+  `-th/--multithreading` downloads studies in parallel.
+- `export-fasta` limits combinations per protein, writes atomically, and warns
+  when `--max-alterations` is capped at 8.
+- Added GitHub release workflow for Linux and macOS (x86_64 and arm64)
+  binaries.
+
 ## [v0.0.24](https://github.com/bigbio/pgatk/tree/v0.0.24) (2024-04-19)
 
 **Implemented enhancements:**

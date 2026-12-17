@@ -15,6 +15,7 @@
 //! Coordinates in `alterations` are 0-based half-open on the reference
 //! protein. Identifiers are content-derived so independent runs merge by union.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,10 @@ use parquet::arrow::ArrowWriter;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_VERSION: u32 = 1;
+
+/// Hard ceiling per protein so variant-dense genes cannot exhaust memory even
+/// when the caller asks for `--max-alterations 8`.
+const MAX_COMBINATIONS_PER_PROTEIN: usize = 100_000;
 
 fn md5_hex(text: &str) -> String {
     let mut hasher = Md5::new();
@@ -799,8 +804,21 @@ impl GraphReader {
     /// haplotype. `max_alterations` is capped at 8 to avoid combinatorial
     /// explosions; pass 1 to disable combinations.
     pub fn enumerate_combinations(&self, max_alterations: usize) -> Result<Vec<Combination>> {
+        self.enumerate_combinations_with_limit(max_alterations, MAX_COMBINATIONS_PER_PROTEIN)
+    }
+
+    fn enumerate_combinations_with_limit(
+        &self,
+        max_alterations: usize,
+        max_combinations_per_protein: usize,
+    ) -> Result<Vec<Combination>> {
         if max_alterations < 2 {
             return Ok(Vec::new());
+        }
+        if max_alterations > 8 {
+            eprintln!(
+                "Warning: max_alterations {max_alterations} exceeds the supported maximum of 8; capping at 8."
+            );
         }
         let max_alterations = max_alterations.min(8);
         let mut groups: IndexMap<(String, Option<String>, u8), Vec<&CarrierRow>> = IndexMap::new();
@@ -818,6 +836,7 @@ impl GraphReader {
         }
 
         let mut combinations: IndexMap<Vec<String>, Combination> = IndexMap::new();
+        let mut combination_counts: HashMap<String, usize> = HashMap::new();
         for ((sample_id, _, _), carriers) in groups {
             let mut by_protein: IndexMap<String, Vec<&AlterationRow>> = IndexMap::new();
             for carrier in carriers {
@@ -848,6 +867,8 @@ impl GraphReader {
                     max_alterations,
                     &mut chosen,
                     &mut combinations,
+                    &mut combination_counts,
+                    max_combinations_per_protein,
                     &sample_id,
                 )?;
             }
@@ -869,42 +890,63 @@ impl GraphReader {
         path: &Path,
         max_alterations: usize,
     ) -> Result<usize> {
-        let file = File::create(path)?;
-        let mut out = BufWriter::new(file);
+        self.export_fasta_with_combinations_limit(
+            path,
+            max_alterations,
+            MAX_COMBINATIONS_PER_PROTEIN,
+        )
+    }
+
+    fn export_fasta_with_combinations_limit(
+        &self,
+        path: &Path,
+        max_alterations: usize,
+        max_combinations_per_protein: usize,
+    ) -> Result<usize> {
+        // Enumerate before touching the destination so a combination-limit
+        // error never leaves a partial FASTA behind.
+        let combinations =
+            self.enumerate_combinations_with_limit(max_alterations, max_combinations_per_protein)?;
         let mut origins: Vec<&OriginRow> = self.origins.iter().collect();
         origins.sort_by_key(|o| o.ordinal);
+        let mut rendered_origins = Vec::with_capacity(origins.len());
         for origin in origins {
-            let sequence = self.mutant_sequence(origin)?;
-            writeln!(out, ">{}", origin.fasta_header)?;
-            writeln!(out, "{sequence}")?;
+            rendered_origins.push((origin.fasta_header.clone(), self.mutant_sequence(origin)?));
         }
-        let combinations = self.enumerate_combinations(max_alterations)?;
-        for combination in &combinations {
-            let header = format!(
-                "{}:{}",
-                combination.protein_id,
-                combination.alteration_ids.join("+")
-            );
-            writeln!(out, ">{header}")?;
-            writeln!(out, "{}", combination.sequence)?;
-        }
-        out.flush()?;
+        write_fasta_atomic(path, |out| {
+            for (header, sequence) in &rendered_origins {
+                writeln!(out, ">{header}")?;
+                writeln!(out, "{sequence}")?;
+            }
+            for combination in &combinations {
+                let header = format!(
+                    "{}:{}",
+                    combination.protein_id,
+                    combination.alteration_ids.join("+")
+                );
+                writeln!(out, ">{header}")?;
+                writeln!(out, "{}", combination.sequence)?;
+            }
+            Ok(())
+        })?;
         Ok(combinations.len())
     }
 
     /// Export one FASTA entry per origin, ordered by the source ordinal.
     pub fn export_fasta(&self, path: &Path) -> Result<()> {
-        let file = File::create(path)?;
-        let mut out = BufWriter::new(file);
         let mut origins: Vec<&OriginRow> = self.origins.iter().collect();
         origins.sort_by_key(|o| o.ordinal);
+        let mut rendered = Vec::with_capacity(origins.len());
         for origin in origins {
-            let sequence = self.mutant_sequence(origin)?;
-            writeln!(out, ">{}", origin.fasta_header)?;
-            writeln!(out, "{sequence}")?;
+            rendered.push((origin.fasta_header.clone(), self.mutant_sequence(origin)?));
         }
-        out.flush()?;
-        Ok(())
+        write_fasta_atomic(path, |out| {
+            for (header, sequence) in &rendered {
+                writeln!(out, ">{header}")?;
+                writeln!(out, "{sequence}")?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -955,21 +997,24 @@ fn enumerate_group(
     max_alterations: usize,
     chosen: &mut Vec<usize>,
     combinations: &mut IndexMap<Vec<String>, Combination>,
+    combination_counts: &mut HashMap<String, usize>,
+    max_combinations_per_protein: usize,
     sample_id: &str,
 ) -> Result<()> {
-    // Hard ceiling so variant-dense genes cannot exhaust memory even when the
-    // caller asks for `--max-alterations 8`.
-    const MAX_COMBINATIONS: usize = 100_000;
     if chosen.len() >= 2 {
         let edits: Vec<&AlterationRow> = chosen.iter().map(|&i| alterations[i]).collect();
         let sequence = apply_edits(protein, &edits)?;
         let ids: Vec<String> = edits.iter().map(|a| a.alteration_id.clone()).collect();
-        if !combinations.contains_key(&ids) && combinations.len() >= MAX_COMBINATIONS {
-            anyhow::bail!(
-                "more than {MAX_COMBINATIONS} protein combinations for {}; \
-                 lower --max-alterations or split the graph by sample",
-                edits[0].protein_id
-            );
+        let protein_id = &edits[0].protein_id;
+        if !combinations.contains_key(&ids) {
+            let count = combination_counts.entry(protein_id.clone()).or_insert(0);
+            if *count >= max_combinations_per_protein {
+                anyhow::bail!(
+                    "more than {max_combinations_per_protein} protein combinations for {protein_id}; \
+                     lower --max-alterations or split the graph by sample"
+                );
+            }
+            *count += 1;
         }
         combinations
             .entry(ids.clone())
@@ -1012,9 +1057,50 @@ fn enumerate_group(
             max_alterations,
             chosen,
             combinations,
+            combination_counts,
+            max_combinations_per_protein,
             sample_id,
         )?;
         chosen.pop();
+    }
+    Ok(())
+}
+
+fn write_fasta_atomic<F>(path: &Path, write: F) -> Result<()>
+where
+    F: FnOnce(&mut BufWriter<File>) -> Result<()>,
+{
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "output".to_string());
+    let temp = parent.join(format!(
+        ".{}.{}.{}.tmp",
+        file_name,
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let file = File::create(&temp)?;
+    let result = (|| -> Result<()> {
+        let mut out = BufWriter::new(file);
+        write(&mut out)?;
+        out.flush()?;
+        Ok(())
+    })();
+    if let Err(err) = result {
+        let _ = std::fs::remove_file(&temp);
+        return Err(err);
+    }
+    if let Err(err) = std::fs::rename(&temp, path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(err.into());
     }
     Ok(())
 }
@@ -1140,5 +1226,100 @@ mod tests {
         assert_eq!(combinations.len(), 1);
         assert_eq!(combinations[0].sequence, "APEPTIDER");
         assert_eq!(combinations[0].sample_ids, vec!["S1".to_string()]);
+    }
+
+    fn graph_with_two_multi_variant_proteins() -> GraphReader {
+        let mut builder = GraphBuilder::new();
+        for (protein_id, sequence) in [("P1", "MPEPTIDEK"), ("P2", "MKVTAAGQR")] {
+            let protein = ProteinRow::new(protein_id, protein_id, None, None, sequence);
+            let mutants: Vec<String> = (0..3)
+                .map(|i| {
+                    let mut chars: Vec<char> = sequence.chars().collect();
+                    chars[i] = if chars[i] == 'A' { 'G' } else { 'A' };
+                    chars.into_iter().collect()
+                })
+                .collect();
+            for (i, mutant) in mutants.into_iter().enumerate() {
+                let id = builder
+                    .add_variant(
+                        protein.clone(),
+                        &mutant,
+                        None,
+                        OriginDraft {
+                            fasta_header: format!("v_{protein_id}_{i}"),
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap()
+                    .unwrap();
+                builder.add_carrier(CarrierRow {
+                    alteration_id: id,
+                    sample_id: "S1".to_string(),
+                    genotype: None,
+                    phase_set: None,
+                    haplotype: Some(0),
+                });
+            }
+        }
+        let dir = tempdir().unwrap();
+        builder
+            .write(
+                dir.path(),
+                GraphMetadata {
+                    schema_version: SCHEMA_VERSION,
+                    pgatk_version: "test".to_string(),
+                    reference_proteome_md5: String::new(),
+                    assembly: None,
+                    annotation_release: None,
+                    settings: serde_json::json!({}),
+                },
+            )
+            .unwrap();
+        GraphReader::open(dir.path()).unwrap()
+    }
+
+    #[test]
+    fn combination_limit_is_per_protein() {
+        let reader = graph_with_two_multi_variant_proteins();
+        // Three pair combinations per protein: a global limit of three would
+        // fail on the second protein, while the per-protein limit allows both.
+        let combinations = reader.enumerate_combinations_with_limit(2, 3).unwrap();
+        assert_eq!(combinations.len(), 6);
+        assert_eq!(
+            combinations.iter().filter(|c| c.protein_id == "P1").count(),
+            3
+        );
+        assert_eq!(
+            combinations.iter().filter(|c| c.protein_id == "P2").count(),
+            3
+        );
+    }
+
+    #[test]
+    fn failed_combination_export_does_not_touch_destination() {
+        let reader = graph_with_two_multi_variant_proteins();
+        let dir = tempdir().unwrap();
+        let existing = dir.path().join("existing.fa");
+        std::fs::write(&existing, "old contents\n").unwrap();
+        let err = reader
+            .export_fasta_with_combinations_limit(&existing, 2, 2)
+            .unwrap_err();
+        assert!(err.to_string().contains("protein combinations"));
+        assert_eq!(
+            std::fs::read_to_string(&existing).unwrap(),
+            "old contents\n"
+        );
+        let fresh = dir.path().join("fresh.fa");
+        let err = reader
+            .export_fasta_with_combinations_limit(&fresh, 2, 2)
+            .unwrap_err();
+        assert!(err.to_string().contains("protein combinations"));
+        assert!(!fresh.exists());
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| n.to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
     }
 }

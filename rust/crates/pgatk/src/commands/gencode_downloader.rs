@@ -1,23 +1,27 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use pgatk_core::logging;
 
 use crate::cli::GencodeDownloaderArgs;
 use crate::commands::download::download_file;
 use crate::commands::gffread;
 
-const BASE: &str = "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_";
+const BASE: &str = "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_{release}/";
 const GENOME: &str = "GRCh38.primary_assembly.genome.fa.gz";
+
+fn resolve_base(release: u32, base_template: &str) -> String {
+    format!(
+        "{}/",
+        base_template
+            .replace("{release}", &release.to_string())
+            .trim_end_matches('/')
+    )
+}
 
 pub fn run(args: GencodeDownloaderArgs) -> Result<()> {
     let base_template = std::env::var("PGATK_GENCODE_BASE").unwrap_or_else(|_| BASE.to_string());
-    let base = format!(
-        "{}/",
-        base_template
-            .replace("{release}", &args.release.to_string())
-            .trim_end_matches('/')
-    );
+    let base = resolve_base(args.release, &base_template);
     let output_dir = PathBuf::from(&args.output_dir);
     std::fs::create_dir_all(&output_dir)?;
 
@@ -30,6 +34,7 @@ pub fn run(args: GencodeDownloaderArgs) -> Result<()> {
         args.release, args.output_dir
     );
     let mut downloaded = Vec::new();
+    let mut failed = Vec::new();
     for (url, name) in [
         (format!("{base}{}", filenames[0]), filenames[0].as_str()),
         (format!("{base}{GENOME}"), GENOME),
@@ -45,12 +50,21 @@ pub fn run(args: GencodeDownloaderArgs) -> Result<()> {
             downloaded.push(PathBuf::from(result));
         } else {
             logging::error(&format!("Failed to download: {url}"));
+            failed.push(url);
         }
     }
 
     println!("Downloaded {} file(s):", downloaded.len());
     for path in &downloaded {
         println!("  {}", path.display());
+    }
+    if !failed.is_empty() {
+        bail!(
+            "failed to download {} of {} GENCODE file(s): {}",
+            failed.len(),
+            filenames.len(),
+            failed.join(", ")
+        );
     }
 
     if args.generate_transcripts {
@@ -62,4 +76,25 @@ pub fn run(args: GencodeDownloaderArgs) -> Result<()> {
         println!("Transcripts written to {}", output_fasta.display());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_base_includes_release_number() {
+        assert_eq!(
+            resolve_base(44, BASE),
+            "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/"
+        );
+        assert_eq!(
+            resolve_base(19, BASE),
+            "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_19/"
+        );
+        assert_eq!(
+            resolve_base(44, "http://127.0.0.1:1234/mirror/release_{release}"),
+            "http://127.0.0.1:1234/mirror/release_44/"
+        );
+    }
 }

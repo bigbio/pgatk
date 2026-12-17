@@ -42,7 +42,8 @@ fn cfg_value(params: &Params, key: &str, default: Value) -> Value {
 
 fn get_species(server: &str, endpoint: &str) -> Result<Vec<Species>> {
     let url = format!("{server}{endpoint}");
-    let response = ureq::get(&url)
+    let response = crate::commands::http::api_agent()
+        .get(&url)
         .set("Content-Type", "application/json")
         .timeout(std::time::Duration::from_secs(30))
         .call()
@@ -106,12 +107,15 @@ struct Downloader<'a> {
     release_prefix: String,
     url_file: Option<std::fs::File>,
     force: bool,
+    failed: Vec<String>,
     _marker: std::marker::PhantomData<&'a ()>,
 }
 
 impl<'a> Downloader<'a> {
-    fn release_for(&self, species: &Species) -> String {
-        if self.release_prefix == "release-" {
+    fn release_for(&self, species: &Species, grch37: bool) -> String {
+        if grch37 {
+            format!("{}87", self.release_prefix)
+        } else if self.release_prefix == "release-" {
             format!("release-{}", species.release)
         } else {
             self.release_prefix.clone()
@@ -122,165 +126,155 @@ impl<'a> Downloader<'a> {
         format!("{}/{}", self.output, file)
     }
 
-    fn fetch(&mut self, url: &str, file: &str) -> Option<String> {
+    fn fetch_raw(&mut self, url: &str, file: &str) -> Option<String> {
         let path = self.local(file);
         if let Some(url_file) = self.url_file.as_mut() {
             if let Err(e) = writeln!(url_file, "{url}\t{path}") {
                 logging::error(&format!("cannot write url file: {e}"));
+                return None;
             }
             return Some(path);
         }
         download_file(url, &path, file, self.force)
     }
 
-    fn pep(&mut self, species: &mut Species, grch37: bool) -> Vec<Option<String>> {
-        let release = self.release_for(species);
-        if grch37 {
-            species.assembly = "GRCh37".to_string();
+    fn fetch(&mut self, url: &str, file: &str) -> Option<String> {
+        let result = self.fetch_raw(url, file);
+        if result.is_none() {
+            self.failed.push(url.to_string());
         }
+        result
+    }
+
+    fn assembly(&self, species: &Species, grch37: bool) -> String {
+        if grch37 {
+            "GRCh37".to_string()
+        } else {
+            species.assembly.clone()
+        }
+    }
+
+    fn release_base(&self, species: &Species, grch37: bool) -> String {
+        let release = self.release_for(species, grch37);
+        if grch37 {
+            format!("{}/grch37/{}", self.base, release)
+        } else {
+            format!("{}/{}", self.base, release)
+        }
+    }
+
+    fn pep(&mut self, species: &Species, grch37: bool) -> Vec<Option<String>> {
+        let assembly = self.assembly(species, grch37);
         let file = format!(
             "{}.{}.pep.all.fa.gz",
             capitalised_name(&species.name),
-            species.assembly
+            assembly
         );
-        let mut url = format!(
-            "{}/{}/fasta/{}/pep/{}",
-            self.base, release, species.name, file
+        let url = format!(
+            "{}/fasta/{}/pep/{}",
+            self.release_base(species, grch37),
+            species.name,
+            file
         );
-        if grch37 {
-            url = format!(
-                "{}/grch37/{}/fasta/{}/pep/{}",
-                self.base, release, species.name, file
-            );
-        }
         vec![self.fetch(&url, &file)]
     }
 
-    fn gtf(&mut self, species: &mut Species, grch37: bool) -> Vec<Option<String>> {
-        let release = self.release_for(species);
-        if grch37 {
-            species.assembly = "GRCh37".to_string();
-            species.release = "87".to_string();
-        }
+    fn gtf(&mut self, species: &Species, grch37: bool) -> Vec<Option<String>> {
+        let release = self.release_for(species, grch37);
+        let assembly = self.assembly(species, grch37);
         let file = format!(
             "{}.{}.{}.gtf.gz",
             capitalised_name(&species.name),
-            species.assembly,
+            assembly,
             release_digits(&release)
         );
-        let mut url = format!("{}/{}/gtf/{}/{}", self.base, release, species.name, file);
-        if grch37 {
-            url = format!(
-                "{}/grch37/{}/gtf/{}/{}",
-                self.base, release, species.name, file
-            );
-        }
-        let path = self.local(&file);
-        if self.url_file.is_some() {
-            vec![self.fetch(&url, &file)]
-        } else {
-            vec![self.fetch(&url, &file).or(Some(path))]
-        }
+        let url = format!(
+            "{}/gtf/{}/{}",
+            self.release_base(species, grch37),
+            species.name,
+            file
+        );
+        vec![self.fetch(&url, &file)]
     }
 
-    fn cds(&mut self, species: &mut Species, grch37: bool) -> Vec<Option<String>> {
-        let release = self.release_for(species);
-        if grch37 {
-            species.assembly = "GRCh37".to_string();
-        }
+    fn cds(&mut self, species: &Species, grch37: bool) -> Vec<Option<String>> {
+        let assembly = self.assembly(species, grch37);
         let file = format!(
             "{}.{}.cds.all.fa.gz",
             capitalised_name(&species.name),
-            species.assembly
+            assembly
         );
-        let mut url = format!(
-            "{}/{}/fasta/{}/cds/{}",
-            self.base, release, species.name, file
+        let url = format!(
+            "{}/fasta/{}/cds/{}",
+            self.release_base(species, grch37),
+            species.name,
+            file
         );
-        if grch37 {
-            url = format!(
-                "{}/grch37/{}/fasta/{}/cds/{}",
-                self.base, release, species.name, file
-            );
-        }
         vec![self.fetch(&url, &file)]
     }
 
-    fn cdna(&mut self, species: &mut Species, grch37: bool) -> Vec<Option<String>> {
-        let release = self.release_for(species);
-        if grch37 {
-            species.assembly = "GRCh37".to_string();
-        }
+    fn cdna(&mut self, species: &Species, grch37: bool) -> Vec<Option<String>> {
+        let assembly = self.assembly(species, grch37);
         let file = format!(
             "{}.{}.cdna.all.fa.gz",
             capitalised_name(&species.name),
-            species.assembly
+            assembly
         );
-        let mut url = format!(
-            "{}/{}/fasta/{}/cdna/{}",
-            self.base, release, species.name, file
+        let url = format!(
+            "{}/fasta/{}/cdna/{}",
+            self.release_base(species, grch37),
+            species.name,
+            file
         );
-        if grch37 {
-            url = format!(
-                "{}/grch37/{}/fasta/{}/cdna/{}",
-                self.base, release, species.name, file
-            );
-        }
         vec![self.fetch(&url, &file)]
     }
 
-    fn ncrna(&mut self, species: &mut Species, grch37: bool) -> Vec<Option<String>> {
-        let release = self.release_for(species);
-        if grch37 {
-            species.assembly = "GRCh37".to_string();
-        }
+    fn ncrna(&mut self, species: &Species, grch37: bool) -> Vec<Option<String>> {
+        let assembly = self.assembly(species, grch37);
         let file = format!(
             "{}.{}.ncrna.fa.gz",
             capitalised_name(&species.name),
-            species.assembly
+            assembly
         );
-        let mut url = format!(
-            "{}/{}/fasta/{}/ncrna/{}",
-            self.base, release, species.name, file
+        let url = format!(
+            "{}/fasta/{}/ncrna/{}",
+            self.release_base(species, grch37),
+            species.name,
+            file
         );
-        if grch37 {
-            url = format!(
-                "{}/grch37/{}/fasta/{}/ncrna/{}",
-                self.base, release, species.name, file
-            );
-        }
         vec![self.fetch(&url, &file)]
     }
 
-    fn dna(&mut self, species: &mut Species, grch37: bool) -> Vec<Option<String>> {
-        let release = self.release_for(species);
-        if grch37 {
-            species.assembly = "GRCh37".to_string();
-        }
+    fn dna(&mut self, species: &Species, grch37: bool) -> Vec<Option<String>> {
+        let assembly = self.assembly(species, grch37);
         let file = format!(
             "{}.{}.dna_sm.toplevel.fa.gz",
             capitalised_name(&species.name),
-            species.assembly
+            assembly
         );
-        let mut url = format!(
-            "{}/{}/fasta/{}/dna/{}",
-            self.base, release, species.name, file
+        let url = format!(
+            "{}/fasta/{}/dna/{}",
+            self.release_base(species, grch37),
+            species.name,
+            file
         );
-        if grch37 {
-            url = format!(
-                "{}/grch37/release-{}/fasta/{}/dna/{}",
-                self.base, release, species.name, file
-            );
-        }
         vec![self.fetch(&url, &file)]
     }
 
-    fn vcf(&mut self, species: &mut Species) -> Vec<Option<String>> {
-        let release = self.release_for(species);
+    fn vcf(&mut self, species: &Species, grch37: bool) -> Vec<Option<String>> {
+        let base_url = format!(
+            "{}/variation/vcf/{}/",
+            self.release_base(species, grch37),
+            species.name
+        );
+        let display_name = if grch37 {
+            capitalised_name(&species.name)
+        } else {
+            species.name.clone()
+        };
         let mut files = Vec::new();
-        let file = format!("{}_incl_consequences.vcf.gz", species.name);
-        let base_url = format!("{}/{}/variation/vcf/{}/", self.base, release, species.name);
-        let downloaded = self.fetch(&format!("{base_url}{file}"), &file);
+        let file = format!("{display_name}_incl_consequences.vcf.gz");
+        let downloaded = self.fetch_raw(&format!("{base_url}{file}"), &file);
         if downloaded.is_some() {
             files.push(downloaded);
         } else if species.name == "homo_sapiens" {
@@ -289,7 +283,7 @@ impl<'a> Downloader<'a> {
                 .map(|n| n.to_string())
                 .chain(["X", "Y", "MT"].map(str::to_string))
             {
-                let file = format!("{}_incl_consequences-chr{}.vcf.gz", species.name, chr);
+                let file = format!("{display_name}_incl_consequences-chr{}.vcf.gz", chr);
                 let downloaded = self.fetch(&format!("{base_url}{file}"), &file);
                 if first {
                     if downloaded.is_some() {
@@ -476,11 +470,12 @@ pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
         release_prefix,
         url_file,
         force: args.force,
+        failed: Vec::new(),
         _marker: std::marker::PhantomData,
     };
 
     let mut total_files: Vec<Option<String>> = Vec::new();
-    let process = |species: &mut Species, downloader: &mut Downloader<'_>| {
+    let process = |species: &Species, downloader: &mut Downloader<'_>| {
         let mut files = Vec::new();
         if !skip_protein {
             files.extend(downloader.pep(species, grch37));
@@ -501,7 +496,7 @@ pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
             files.extend(downloader.dna(species, grch37));
         }
         if !skip_vcf {
-            files.extend(downloader.vcf(species));
+            files.extend(downloader.vcf(species, grch37));
         }
         files
     };
@@ -510,8 +505,8 @@ pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
         for taxon in &taxonomy {
             for species in species_list.iter() {
                 if &species.taxon_id == taxon {
-                    let mut species = species.clone();
-                    let files = process(&mut species, &mut downloader);
+                    let species = species.clone();
+                    let files = process(&species, &mut downloader);
                     total_files.extend(files);
                 }
             }
@@ -520,21 +515,39 @@ pub fn run(args: EnsemblDownloaderArgs) -> Result<()> {
         for name in &ensembl_names {
             for species in species_list.iter() {
                 if &species.name == name {
-                    let mut species = species.clone();
-                    let files = process(&mut species, &mut downloader);
+                    let species = species.clone();
+                    let files = process(&species, &mut downloader);
                     total_files.extend(files);
                 }
             }
         }
     } else {
         for species in species_list.iter() {
-            let mut species = species.clone();
-            let files = process(&mut species, &mut downloader);
+            let species = species.clone();
+            let files = process(&species, &mut downloader);
             total_files.extend(files);
         }
     }
     if let Some(mut f) = downloader.url_file.take() {
         f.flush()?;
+    }
+    if !downloader.failed.is_empty() {
+        let shown: Vec<&str> = downloader
+            .failed
+            .iter()
+            .take(10)
+            .map(String::as_str)
+            .collect();
+        bail!(
+            "failed to download {} Ensembl file(s): {}{}",
+            downloader.failed.len(),
+            shown.join(", "),
+            if downloader.failed.len() > shown.len() {
+                ", ..."
+            } else {
+                ""
+            }
+        );
     }
 
     if args.generate_transcripts {

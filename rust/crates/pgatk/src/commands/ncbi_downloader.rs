@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use pgatk_core::config::{self, as_string, lookup};
 use pgatk_core::logging;
 
@@ -53,6 +53,7 @@ pub fn run(args: NcbiDownloaderArgs) -> Result<()> {
     ];
     let clinvar_files = ["clinvar.vcf.gz", "clinvar.vcf.gz.tbi"];
     let mut downloaded = Vec::new();
+    let mut failed = Vec::new();
     let total = refseq_files.len() + clinvar_files.len();
     let mut index = 0;
     for name in &refseq_files {
@@ -73,6 +74,7 @@ pub fn run(args: NcbiDownloaderArgs) -> Result<()> {
             downloaded.push(PathBuf::from(result));
         } else {
             logging::info(&format!("[{index}/{total}] Failed to download: {url}"));
+            failed.push(url);
         }
     }
     for name in clinvar_files {
@@ -93,6 +95,7 @@ pub fn run(args: NcbiDownloaderArgs) -> Result<()> {
             downloaded.push(PathBuf::from(result));
         } else {
             logging::info(&format!("[{index}/{total}] Failed to download: {url}"));
+            failed.push(url);
         }
     }
     println!(
@@ -100,6 +103,14 @@ pub fn run(args: NcbiDownloaderArgs) -> Result<()> {
         downloaded.len(),
         args.output_dir
     );
+    if !failed.is_empty() {
+        bail!(
+            "failed to download {} of {} NCBI file(s): {}",
+            failed.len(),
+            total,
+            failed.join(", ")
+        );
+    }
 
     let prefix = format!("{build}_latest_genomic");
     let genome = output_dir.join(format!("{prefix}.fna.gz"));

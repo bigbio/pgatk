@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/pgatk", "crates/pgatk-core", "crates/pgatk-graph"]
 
 [workspace.package]
-version = "0.0.27"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"

@@ -20,7 +20,11 @@ docker run --rm ghcr.io/bigbio/pgatk:<tag> pgatk --help
 ```
 
 For reproducible runs, prefer a release tag over `latest`. The image is built
-for `linux/amd64`.
+for `linux/amd64`. GitHub releases also publish prebuilt binaries for Linux
+x86_64/aarch64 and macOS x86_64/arm64.
+
+The legacy Python package on PyPI (`pgatk` 0.0.27) is frozen and no longer
+maintained; use this Rust release, the Docker image, or a prebuilt binary.
 
 ## Build from source
 

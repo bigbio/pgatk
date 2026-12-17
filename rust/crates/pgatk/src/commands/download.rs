@@ -53,14 +53,7 @@ pub fn download_file(
 }
 
 fn try_download(url: &str, file_name: &str, progress_prefix: &str) -> Result<()> {
-    let agent = ureq::AgentBuilder::new()
-        // A total timeout would abort multi-gigabyte downloads after ten
-        // minutes. Bound connection setup and inactivity instead.
-        .timeout_connect(std::time::Duration::from_secs(30))
-        .timeout_read(std::time::Duration::from_secs(300))
-        .timeout_write(std::time::Duration::from_secs(300))
-        .build();
-    let response = agent.get(url).call()?;
+    let response = crate::commands::http::download_agent().get(url).call()?;
     if response.status() != 200 {
         bail!("HTTP {}", response.status());
     }

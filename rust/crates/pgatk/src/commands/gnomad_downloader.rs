@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use pgatk_core::logging;
 
 use crate::cli::{GnomadDataset, GnomadVcfDownloaderArgs};
@@ -103,5 +103,13 @@ pub fn run(args: GnomadVcfDownloaderArgs) -> Result<()> {
     }
 
     println!("Done. {ready}/{total} file(s) ready in {}", args.output_dir);
+    if ready != total {
+        bail!(
+            "failed to download {} of {} gnomAD file(s) to {}",
+            total - ready,
+            total,
+            args.output_dir
+        );
+    }
     Ok(())
 }

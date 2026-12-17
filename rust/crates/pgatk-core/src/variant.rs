@@ -112,9 +112,15 @@ pub fn get_altseq(
                 nc_index + (var_pos - feature.start) - phase
             };
             // A variant in the 5' partial codon precedes the translated
-            // sequence. Slicing with a negative index would wrap around and
-            // duplicate protein sequence, so report no alternate protein.
-            if var_index_in_cds < 0 {
+            // sequence, and a variant past the CDS end has no translated
+            // codon. Python's slicing wrapped negative indexes into the
+            // sequence, so both out-of-range cases report no alternate
+            // protein. Restore the input strand orientation on minus-strand
+            // transcripts before returning.
+            if var_index_in_cds < 0 || var_index_in_cds >= ref_seq.len() as i64 {
+                if strand == "-" {
+                    ref_seq.reverse();
+                }
                 return (ref_seq, Vec::new());
             }
             let var_end_genomic = var_pos + ref_allele.len() as i64 - 1;
@@ -269,6 +275,35 @@ mod tests {
         let (r, a) = get_altseq(b"NNATGAAATTTCCC", b"T", b"C", 4, "+", &f, &cds);
         assert_eq!(r, b"ATGAAATTTCCC");
         assert!(a.is_empty());
+    }
+
+    #[test]
+    fn partial_codon_minus_strand_variants_are_skipped() {
+        // Timo's repro: transcript >T1 CDS=5-14 / NNGCATGAAATTTC, GTF
+        // minus-strand feature 1-12, frame 2. The reference protein is MKF.
+        // Variants in the 5' partial codon map past the sliced CDS and must
+        // not wrap around or leak a reversed reference sequence.
+        let f = [FeatureRegion {
+            start: 1,
+            end: 12,
+            featuretype: "CDS".to_string(),
+            phase: 2,
+        }];
+        let cds = [5, 14];
+        let ref_seq = b"NNGCATGAAATTTC";
+        let expected_ref = b"ATGAAATTTC";
+        for (var_pos, ref_allele, var_allele) in [(12, b"C", b"T"), (11, b"G", b"A")] {
+            let (r, a) = get_altseq(ref_seq, ref_allele, var_allele, var_pos, "-", &f, &cds);
+            assert_eq!(r, expected_ref);
+            assert!(a.is_empty(), "variant at {var_pos} should not translate");
+        }
+        // Controls from the same repro: T>C at 10 -> VKF, A>G at 3 -> MKS.
+        let (_, a10) = get_altseq(ref_seq, b"T", b"C", 10, "-", &f, &cds);
+        let (_, alt_orfs) = get_orfs_vcf(expected_ref, &a10, 1, 1).unwrap();
+        assert_eq!(alt_orfs, vec!["VKF"]);
+        let (_, a3) = get_altseq(ref_seq, b"A", b"G", 3, "-", &f, &cds);
+        let (_, alt_orfs) = get_orfs_vcf(expected_ref, &a3, 1, 1).unwrap();
+        assert_eq!(alt_orfs, vec!["MKS"]);
     }
 
     #[test]

@@ -20,6 +20,7 @@ mod fasta_key;
 pub mod gencode_downloader;
 pub mod gffread;
 pub mod gnomad_downloader;
+pub mod http;
 pub mod map_peptide;
 pub mod ncbi_downloader;
 pub mod threeframe;
