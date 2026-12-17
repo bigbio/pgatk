@@ -64,7 +64,6 @@ fn every_subcommand_help_succeeds() {
         "threeframe-translation",
         "vcf-to-proteindb",
         "dnaseq-to-proteindb",
-        "generate-decoy",
         "blast_get_position",
         "digest-mutant-protein",
         "map-peptide2genome",
@@ -79,34 +78,4 @@ fn every_subcommand_help_succeeds() {
             .assert()
             .success();
     }
-}
-
-#[test]
-fn generate_decoy_accepts_documented_short_options() {
-    let dir = tempdir().unwrap();
-    let input = dir.path().join("input.fa");
-    let output = dir.path().join("decoy.fa");
-    let mut f = std::fs::File::create(&input).unwrap();
-    writeln!(f, ">P1\nPEPTIDEK\n").unwrap();
-
-    Command::cargo_bin("pgatk")
-        .unwrap()
-        .args([
-            "generate-decoy",
-            "-in",
-            input.to_str().unwrap(),
-            "-out",
-            output.to_str().unwrap(),
-            "-m",
-            "protein-reverse",
-            "-d",
-            "DECOY_",
-            "-s",
-            "2",
-        ])
-        .assert()
-        .success();
-
-    let text = std::fs::read_to_string(output).unwrap();
-    assert!(text.contains(">DECOY_P1"));
 }

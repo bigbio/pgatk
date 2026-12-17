@@ -20,7 +20,6 @@ regex.workspace = true
 csv = "1"
 indexmap.workspace = true
 aho-corasick.workspace = true
-rand.workspace = true
 flate2.workspace = true
 serde_json.workspace = true
 ureq = "2"

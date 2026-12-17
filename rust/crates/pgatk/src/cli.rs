@@ -71,12 +71,6 @@ pub enum Command {
     DnaseqToProteindb(DnaseqToProteindbArgs),
 
     #[command(
-        name = "generate-decoy",
-        about = "Create decoy protein sequences using multiple methods DecoyPYrat, Reverse/Shuffled Proteins."
-    )]
-    GenerateDecoy(GenerateDecoyArgs),
-
-    #[command(
         name = "blast_get_position",
         about = "Blast peptide and refence protein database to find variation sites."
     )]
@@ -503,84 +497,6 @@ pub struct DnaseqToProteindbArgs {
     /// Minimum expression value required for translation.
     #[arg(long = "expression_thresh", alias = "expression-thresh")]
     pub expression_thresh: Option<f64>,
-}
-
-#[derive(Clone, Copy, Debug, ValueEnum)]
-pub enum DecoyMethod {
-    #[value(name = "protein-reverse")]
-    ProteinReverse,
-    #[value(name = "protein-shuffle")]
-    ProteinShuffle,
-    #[value(name = "decoypyrat")]
-    Decoypyrat,
-    #[value(name = "pgdbdeep")]
-    Pgdbdeep,
-}
-
-#[derive(Args, Debug)]
-pub struct GenerateDecoyArgs {
-    /// Configuration YAML for decoy generation.
-    #[arg(short = 'c', long = "config_file", alias = "config-file")]
-    pub config_file: Option<String>,
-    /// Output decoy FASTA.
-    #[arg(long = "output_database", alias = "output-database")]
-    pub output_database: Option<String>,
-    /// Input target protein FASTA.
-    #[arg(long = "input_database", alias = "input-database", required = true)]
-    pub input_database: String,
-    /// Decoy generation method (default: protein-reverse).
-    #[arg(short = 'm', long = "method", value_enum, ignore_case = true)]
-    pub method: Option<DecoyMethod>,
-    /// Accession prefix for decoy proteins (default: DECOY_).
-    #[arg(short = 'd', long = "decoy_prefix", alias = "decoy-prefix")]
-    pub decoy_prefix: Option<String>,
-    /// Cleavage enzyme name.
-    #[arg(short = 'e', long = "enzyme", default_value = "Trypsin")]
-    pub enzyme: String,
-    /// Cleavage position: c or n.
-    #[arg(
-        long = "cleavage_position",
-        alias = "cleavage-position",
-        default_value = "c"
-    )]
-    pub cleavage_position: String,
-    /// Maximum number of missed cleavages.
-    #[arg(
-        short = 's',
-        long = "max_missed_cleavages",
-        alias = "max-missed-cleavages"
-    )]
-    pub max_missed_cleavages: Option<usize>,
-    /// Minimum peptide length.
-    #[arg(long = "min_peptide_length", alias = "min-peptide-length")]
-    pub min_peptide_length: Option<usize>,
-    /// Maximum peptide length.
-    #[arg(long = "max_peptide_length", alias = "max-peptide-length")]
-    pub max_peptide_length: Option<usize>,
-    /// Maximum shuffle iterations.
-    #[arg(long = "max_iterations", alias = "max-iterations")]
-    pub max_iterations: Option<usize>,
-    /// Disable decoy peptide shuffling.
-    #[arg(long = "do_not_shuffle", alias = "do-not-shuffle")]
-    pub do_not_shuffle: bool,
-    /// Disable cleavage-site switching.
-    #[arg(long = "do_not_switch", alias = "do-not-switch")]
-    pub do_not_switch: bool,
-    /// Temporary file used before shuffling.
-    #[arg(long = "temp_file", alias = "temp-file")]
-    pub temp_file: Option<String>,
-    /// Do not make decoy peptides isobaric.
-    #[arg(long = "no_isobaric", alias = "no-isobaric")]
-    pub no_isobaric: bool,
-    /// Keep target hits that collide with decoys.
-    #[arg(long = "keep_target_hits", alias = "keep-target-hits")]
-    pub keep_target_hits: bool,
-    /// Reduce memory use at the cost of speed.
-    #[arg(long = "memory_save", alias = "memory-save")]
-    pub memory_save: bool,
-    /// Rust-only extension: seed for reproducible shuffling.
-    #[arg(long = "seed", hide = true)]
-    pub seed: Option<u64>,
 }
 
 #[derive(Args, Debug)]

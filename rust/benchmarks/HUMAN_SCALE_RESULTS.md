@@ -31,7 +31,6 @@ same requested worker count rather than whole-machine saturation.
 
 | Workload | Rust | Python baseline | Speed-up |
 |---|---|---|---|
-| `generate-decoy`, UniProt human proteome | **1.53 s / 209 MB** | 39.92 s / 574 MB | **26.1x** |
 | `clinvar-to-proteindb`, 200k records, `-w 8` | **43.96 s / 1.29 GB** | 8m19.25s / 2.64 GB | **11.3x** |
 | `clinvar-to-proteindb`, full 2,987,354 records, `-w 8` | **10m52.21s / 4.80 GB** | not run (linear estimate from 200k: ~2h) | — |
 | `blast_get_position`, 1,000 mutated PSMs, `-n 8` | **2.51 s / 228 MB** | stopped after 13 min at 0/11 unique peptides | order of magnitude |
@@ -46,11 +45,9 @@ Peak RSS grows with the deduplication set and does not grow after the input
 
 - cBioPortal (31,157 real MAFs), COSMIC-schema (30,476 real rows) and gnomAD
   VCF (78,641 records) outputs are byte-identical.
-- `generate-decoy` outputs are byte-identical (SHA-256
-  `377f0f0aceb8ada9...`).
 - ClinVar 200k outputs are byte-identical to Python:
   `79b87f591772cf94b8dda4c85ebee53a0ecfecb71672f0166b174b0343c30cf4`.
-- The parity suite is 27/27 flat FASTA and 5/5 graph export. The frozen
+- The parity suite is 24/24 flat FASTA and 5/5 graph export. The frozen
   goldens include a GENCODE pipe-header FASTA and a cBioPortal case with one
   mutation recurring in two sample groups. Spectrum-based variant validation
   and its benchmarks moved to `onsite variant`.

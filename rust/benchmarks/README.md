@@ -10,7 +10,7 @@ The script needs local files (nothing is downloaded):
 
 - Ensembl/GENCODE GTF and matching cDNA FASTA (for `clinvar-to-proteindb` and
   `vcf-to-proteindb`)
-- a UniProt proteome FASTA (for `generate-decoy`, `blast_get_position`)
+- a UniProt proteome FASTA (for `blast_get_position`)
 - a multi-million-record ClinVar/gnomAD VCF
 - an NCBI assembly report mapping the VCF chromosomes to the GTF seqids
 

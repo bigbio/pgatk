@@ -6,7 +6,7 @@ resulting file tree byte-for-byte.
 
 Only deterministic outputs are listed here. Commands whose Python output
 depends on the global RNG or on Python's per-process string hash seed
-(``generate-decoy --method protein-shuffle|decoypyrat|pgdbdeep``,
+(other decoy methods,
 ``digest-mutant-protein`` header sets, ``blast_get_position`` protein sets)
 will be covered by separate semantic comparators.
 """
@@ -425,58 +425,6 @@ CASES: list[Case] = [
             f"{TESTDATA}/clinvar/mini_refseq_protein.faa": "mini_refseq_protein.faa",
             f"{TESTDATA}/clinvar/mini_assembly_report.txt": "mini_assembly_report.txt",
         },
-    ),
-    Case(
-        name="decoy_reverse",
-        argv=[
-            "generate-decoy",
-            "--config_file",
-            "protein_decoy.yaml",
-            "-in",
-            "test_db.fa",
-            "-out",
-            "decoy.fa",
-            "--method",
-            "protein-reverse",
-        ],
-        copy={
-            f"{TESTDATA}/test_db.fa": "test_db.fa",
-            f"{CONFIG}/protein_decoy.yaml": "protein_decoy.yaml",
-        },
-        stdout_mode="ignore",
-    ),
-    Case(
-        name="decoy_decoypyrat",
-        argv=[
-            "generate-decoy",
-            "--config_file",
-            "protein_decoy.yaml",
-            "-in",
-            "test_db.fa",
-            "-out",
-            "decoy.fa",
-            "--method",
-            "decoypyrat",
-        ],
-        copy={
-            f"{TESTDATA}/test_db.fa": "test_db.fa",
-            f"{CONFIG}/protein_decoy.yaml": "protein_decoy.yaml",
-        },
-        stdout_mode="ignore",
-    ),
-    Case(
-        name="decoy_reverse_noconfig",
-        argv=[
-            "generate-decoy",
-            "-in",
-            "test_db.fa",
-            "-out",
-            "decoy.fa",
-            "--method",
-            "protein-reverse",
-        ],
-        copy={f"{TESTDATA}/test_db.fa": "test_db.fa"},
-        stdout_mode="ignore",
     ),
     Case(
         name="digest_mutant_protein",

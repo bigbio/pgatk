@@ -12,7 +12,6 @@ harness.
 | `vcf-to-proteindb`, `dnaseq-to-proteindb`, `threeframe-translation`, `ensembl-check` | implemented, parity verified |
 | `clinvar-to-proteindb` | implemented, parity verified |
 | `cosmic-to-proteindb`, `cbioportal-to-proteindb` | implemented, parity verified (incl. split files and `-w`) |
-| `generate-decoy` (`protein-reverse`, `protein-shuffle`, `decoypyrat`, `pgdbdeep`) | implemented; `protein-reverse`/`decoypyrat` parity verified, shuffle methods are inherently non-deterministic in Python |
 | `digest-mutant-protein`, `map-peptide2genome`, `blast_get_position` | implemented, parity verified |
 | `ensembl-downloader`, `ncbi-downloader`, `gencode-downloader`, `gnomad-vcf-downloader`, `cosmic-downloader`, `cbioportal-downloader` | implemented |
 | `export-fasta` (graph → FASTA) | implemented, parity verified |
@@ -22,7 +21,7 @@ Current equivalence evidence (all byte-for-byte):
 
 | Comparison | Result |
 |---|---|
-| Rust binary vs Python goldens (all commands, including downloader URL-file mode) | 27/27 |
+| Rust binary vs Python goldens (all commands, including downloader URL-file mode) | 24/24 |
 | Rust `--graph-out` + `export-fasta` vs Python goldens | 5/5 |
 | Normal outputs with `--graph-out` enabled vs flat goldens | unchanged |
 
@@ -152,10 +151,6 @@ Python `-w` was not used for these early graph numbers.
 - Log text and timestamps differ.
 - Internal caches (`<gff>.pgatk.db`) are not byte-compatible with gffutils
   `.db` files.
-- `protein-shuffle`, `decoypyrat` and `pgdbdeep` depend on Python's unseeded
-  RNG and set iteration order, so Python itself is not reproducible for those
-  methods. The Rust implementation is deterministic (use the hidden `--seed`
-  to make shuffling reproducible) and is compared by set/count semantics.
 - `--graph-out` stores one alteration per variant protein; combinations are
   enumerated at export/search time from `carriers` (max 8 in `export-fasta`).
 - CDS phase/5' offset is now handled correctly (issue #109): the first CDS

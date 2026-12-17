@@ -9,7 +9,6 @@ pub mod cgenomes_common;
 pub mod clinvar;
 pub mod cosmic;
 pub mod cosmic_downloader;
-pub mod decoy;
 pub mod digest;
 pub mod dnaseq;
 pub mod download;
@@ -60,10 +59,6 @@ pub fn vcf_to_proteindb(args: VcfToProteindbArgs) -> Result<()> {
 
 pub fn dnaseq_to_proteindb(args: DnaseqToProteindbArgs) -> Result<()> {
     dnaseq::run(args)
-}
-
-pub fn generate_decoy(args: GenerateDecoyArgs) -> Result<()> {
-    decoy::run(args)
 }
 
 pub fn blast_get_position(args: BlastGetPositionArgs) -> Result<()> {

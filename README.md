@@ -10,7 +10,6 @@
 - **Non-canonical ORF discovery** -- Three-frame and six-frame translation of lncRNAs, pseudogenes, antisense transcripts, and alternative reading frames
 - **Any species** -- Supports all organisms available in ENSEMBL (human, mouse, rice, wheat, etc.)
 - **Search engine compatible** -- Output FASTA files work with MaxQuant, SearchGUI, MSFragger, Comet, DIA-NN, and Proteome Discoverer
-- **Decoy generation** -- Multiple target-decoy strategies (DecoyPYrat, protein-reverse, protein-shuffle)
 - **Peptide-to-genome mapping** -- Map identified peptides back to genomic coordinates (GFF3) for genome browser visualization
 - **ClinVar without VEP** -- ClinVar pipeline uses BedTools interval overlap, no VEP annotation required
 
@@ -58,11 +57,12 @@ pgatk vcf-to-proteindb \
     --gene_annotations_gtf ensembl_human/Homo_sapiens.GRCh38.*.gtf.gz \
     --output_proteindb variant_proteins.fa
 
-# 4. Generate target-decoy database
-pgatk generate-decoy \
-    --input variant_proteins.fa \
+# 4. Generate target-decoy database (decoy generation lives in andes)
+andes database \
+    --fasta variant_proteins.fa \
     --output target_decoy.fa \
-    --method decoypyrat
+    --decoy-strategy decoypyrat \
+    --decoy-prefix DECOY_
 ```
 
 ## Commands
@@ -96,7 +96,6 @@ pgatk generate-decoy \
 
 | Command | Description |
 |---------|-------------|
-| `generate-decoy` | Generate decoy sequences (methods: `decoypyrat`, `protein-reverse`, `protein-shuffle`, `pgdbdeep`) |
 | `ensembl-check` | Validate protein database -- filter short sequences, handle stop codons |
 
 ### Post-Processing
@@ -107,7 +106,10 @@ pgatk generate-decoy \
 | `map-peptide2genome` | Map identified peptides to genomic coordinates (GFF3 output) |
 | `blast_get_position` | BLAST peptides against a reference database |
 
-> Spectrum-based variant validation moved to `onsite variant` in
+> Decoy generation moved to `andes database` in
+> [bigbio/andes](https://github.com/bigbio/andes) (`--decoy-strategy
+> protein-reverse|protein-shuffle|decoypyrat|pgdbdeep`), and spectrum-based
+> variant validation moved to `onsite variant` in
 > [bigbio/onsite](https://github.com/bigbio/onsite). `pgatk` now focuses on
 > database construction and translation.
 

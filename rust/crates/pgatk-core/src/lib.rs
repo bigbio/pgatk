@@ -10,7 +10,6 @@ pub mod error;
 pub mod fasta;
 pub mod gff;
 pub mod logging;
-pub mod proteomics;
 pub mod translate;
 pub mod variant;
 pub mod vcf;

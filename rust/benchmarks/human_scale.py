@@ -86,7 +86,6 @@ def main():
     ap.add_argument("--rust", required=True)
     ap.add_argument("--python", required=True)
     ap.add_argument("--python-src", required=True)
-    ap.add_argument("--protein-fasta")
     ap.add_argument("--cdna-fasta")
     ap.add_argument("--gtf")
     ap.add_argument("--psm-csv")
@@ -107,17 +106,6 @@ def main():
     py_env["PGATK_USE_PYTHON"] = "1"
     py_env["PYTHONPATH"] = args.python_src
     threads = str(args.threads)
-
-    if args.protein_fasta:
-        run_pair(
-            "generate-decoy",
-            [args.rust, "generate-decoy", "--input_database", args.protein_fasta,
-             "--output_database", str(work / "rust_decoy.fa"), "--method", "protein-reverse",
-             "--enzyme", "Trypsin"],
-            [args.python, "-m", "pgatk.cli", "generate-decoy", "-in", args.protein_fasta,
-             "-out", str(work / "py_decoy.fa"), "-m", "protein-reverse", "-e", "Trypsin"],
-            py_env, work / "rust_decoy.fa", work / "py_decoy.fa", args.python_src,
-        )
 
     if args.psm_csv and args.protein_fasta:
         run_pair(

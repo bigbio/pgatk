@@ -28,10 +28,6 @@ const CBIOPORTAL_CONFIG: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../config/cbioportal_config.yaml"
 ));
-const PROTEIN_DECOY_CONFIG: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../config/protein_decoy.yaml"
-));
 const CLINVAR_CONFIG: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../config/clinvar_config.yaml"
@@ -48,7 +44,6 @@ pub fn load_config(key: &str, user_config_file: Option<&Path>) -> Result<Value> 
         "ensembl_config" => ENSEMBL_CONFIG,
         "cosmic" => COSMIC_CONFIG,
         "cbioportal" => CBIOPORTAL_CONFIG,
-        "protein_decoy" => PROTEIN_DECOY_CONFIG,
         "clinvar" => CLINVAR_CONFIG,
         _ => return Ok(Value::Mapping(Default::default())),
     };
@@ -198,7 +193,6 @@ mod tests {
             "ensembl_config",
             "cosmic",
             "cbioportal",
-            "protein_decoy",
             "clinvar",
         ] {
             let v = load_config(key, None).unwrap();

@@ -14,14 +14,12 @@ serde_yaml.workspace = true
 serde_json.workspace = true
 indexmap.workspace = true
 regex.workspace = true
-fancy-regex.workspace = true
 flate2.workspace = true
 rusqlite.workspace = true
 rayon.workspace = true
 aho-corasick.workspace = true
 ryu.workspace = true
 chrono.workspace = true
-rand.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
