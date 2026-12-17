@@ -86,6 +86,7 @@ def main():
     ap.add_argument("--rust", required=True)
     ap.add_argument("--python", required=True)
     ap.add_argument("--python-src", required=True)
+    ap.add_argument("--protein-fasta")
     ap.add_argument("--cdna-fasta")
     ap.add_argument("--gtf")
     ap.add_argument("--psm-csv")
